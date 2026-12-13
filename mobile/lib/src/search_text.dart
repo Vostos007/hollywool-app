@@ -1,4 +1,4 @@
-// Query normalization shared by the demo catalog (mirrors bff/src/hollywool_bff/search_text.py).
+// Query normalization shared by the demo catalog (mirrors bff/internal/catalog/searchtext.go).
 
 const _en = "`qwertyuiop[]asdfghjkl;'zxcvbnm,./";
 const _ru = 'ёйцукенгшщзхъфывапролджэячсмитьбю.';

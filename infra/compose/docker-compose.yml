@@ -3,7 +3,7 @@
 #
 #   docker compose -f infra/compose/docker-compose.yml up --build
 #   docker compose -f infra/compose/docker-compose.yml run --rm seed
-#   open http://localhost:8080/docs
+#   curl http://localhost:8080/v1/home
 name: hollywool-dev
 
 services:
@@ -39,6 +39,15 @@ services:
       valkey: {condition: service_healthy}
     ports: ["127.0.0.1:8080:8080"]
 
+  # Synthetic catalog for the stand: generated once into a shared volume, then loaded by `bff seed`.
+  fixtures:
+    profiles: [tools]
+    image: python:3.13-alpine
+    volumes:
+      - ../../tools/fixtures:/fixtures:ro
+      - catalog:/data
+    command: ["python", "/fixtures/generate_catalog.py", "--size", "full", "-o", "/data/catalog.json"]
+
   seed:
     profiles: [tools]
     build:
@@ -46,8 +55,13 @@ services:
       dockerfile: bff/Dockerfile
     environment:
       HW_DATABASE_URL: postgresql://hw:hw@postgres:5432/hw
+      HW_VALKEY_URL: valkey://valkey:6379/0
     volumes:
-      - ../../tools/fixtures:/fixtures:ro
-    entrypoint: ["sh", "-c", "python /fixtures/generate_catalog.py --size full -o /tmp/catalog.json && python -m hollywool_bff.seed /tmp/catalog.json"]
+      - catalog:/data:ro
+    command: ["seed", "/data/catalog.json"]
     depends_on:
       postgres: {condition: service_healthy}
+      fixtures: {condition: service_completed_successfully}
+
+volumes:
+  catalog:
