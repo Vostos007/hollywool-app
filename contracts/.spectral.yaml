@@ -1,0 +1,7 @@
+# OpenAPI lint rules for all contracts in this folder.
+extends: ["spectral:oas"]
+rules:
+  # Summaries are enough while the contract is a draft.
+  operation-description: off
+  # Contact details are not published in the public repo.
+  info-contact: off
