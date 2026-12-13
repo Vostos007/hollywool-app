@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Hollywool\MobileApi\Controller;
 
+use Bitrix\Main\Engine\ActionFilter\Csrf;
 use Bitrix\Main\Engine\ActionFilter\HttpMethod;
 use Bitrix\Main\Engine\Controller;
 use Bitrix\Main\Error;
@@ -21,6 +22,9 @@ abstract class ServiceController extends Controller
     {
         return [
             new HttpMethod([HttpMethod::METHOD_POST]),
+            // Bitrix adds a CSRF check to every POST action unless a Csrf filter is
+            // already listed; server-to-server calls have no session, the HMAC replaces it
+            new Csrf(false),
             new ServiceAuthFilter(),
         ];
     }
