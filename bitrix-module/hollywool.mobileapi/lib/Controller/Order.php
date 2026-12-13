@@ -163,11 +163,13 @@ final class Order extends ServiceController
             break;
         }
         $data = $shipment !== null ? QuoteSerializer::quote($order, $shipment, false) : [];
+        $created = $order->getField('DATE_INSERT');
 
         return $data + [
             'id' => (int) $order->getId(),
             'number' => (string) $order->getField('ACCOUNT_NUMBER'),
             'statusId' => (string) $order->getField('STATUS_ID'),
+            'createdAt' => $created instanceof \Bitrix\Main\Type\DateTime ? $created->format(\DateTimeInterface::ATOM) : null,
             'canceled' => $order->isCanceled(),
             'paid' => $order->isPaid(),
             'deliveryId' => $shipment ? (int) $shipment->getDeliveryId() : null,
