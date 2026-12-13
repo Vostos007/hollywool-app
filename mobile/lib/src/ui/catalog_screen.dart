@@ -4,15 +4,19 @@ import 'package:material_ui/material_ui.dart';
 
 import '../config.dart';
 import '../data/catalog_repository.dart';
+import '../data/cart_controller.dart';
 import '../models.dart';
 import '../update/updater.dart';
 import 'about_screen.dart';
+import 'cart_screen.dart';
+import 'login_screen.dart';
+import 'theme.dart';
 import 'filters_sheet.dart';
 import 'product_screen.dart';
 import 'product_tile.dart';
 
 class CatalogScreen extends StatefulWidget {
-  const CatalogScreen({super.key, required this.repository, this.banner, this.updater});
+  const CatalogScreen({super.key, required this.repository, this.banner, this.updater, this.cart});
 
   final CatalogRepository repository;
 
@@ -21,6 +25,9 @@ class CatalogScreen extends StatefulWidget {
 
   /// Opens "О приложении" (version and "check for updates") from the header.
   final Updater? updater;
+
+  /// Cart state; null hides the cart (tests of other screens).
+  final CartController? cart;
 
   @override
   State<CatalogScreen> createState() => _CatalogScreenState();
@@ -128,7 +135,8 @@ class _CatalogScreenState extends State<CatalogScreen> {
   void _openProduct(ProductTile tile) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => ProductScreen(repository: widget.repository, productId: tile.id, title: tile.name),
+        builder: (_) =>
+            ProductScreen(repository: widget.repository, productId: tile.id, title: tile.name, cart: widget.cart),
       ),
     );
   }
@@ -150,7 +158,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
                   child: Row(
                     children: [
-                      Text('Hollywool', style: t.headlineSmall!.copyWith(fontWeight: FontWeight.w700)),
+                      const Wordmark(),
                       const Spacer(),
                       if (AppConfig.demoMode)
                         Tooltip(
@@ -161,6 +169,8 @@ class _CatalogScreenState extends State<CatalogScreen> {
                             labelStyle: t.labelSmall,
                           ),
                         ),
+                      if (widget.cart?.auth != null) AccountButton(auth: widget.cart!.auth!),
+                      if (widget.cart != null) CartButton(cart: widget.cart!),
                       if (widget.updater != null)
                         IconButton(
                           key: const Key('about'),
@@ -272,8 +282,8 @@ class _CatalogScreenState extends State<CatalogScreen> {
                       return SliverGrid.builder(
                         gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                           crossAxisCount: columns,
-                          mainAxisSpacing: 10,
-                          crossAxisSpacing: 10,
+                          mainAxisSpacing: 16,
+                          crossAxisSpacing: 16,
                           mainAxisExtent: tileWidth / 1.4 + textBlock,
                         ),
                         itemCount: _items.length,

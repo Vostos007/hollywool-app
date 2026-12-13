@@ -19,6 +19,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/Vostos007/hollywool-app/bff/internal/api"
 	"github.com/Vostos007/hollywool-app/bff/internal/cache"
 	"github.com/Vostos007/hollywool-app/bff/internal/catalog"
@@ -28,8 +30,11 @@ import (
 )
 
 var (
-	handler http.Handler
-	fixture struct {
+	handler  http.Handler
+	testCfg  config.Config
+	testPool *pgxpool.Pool
+	testC    *cache.Cache
+	fixture  struct {
 		Products []struct {
 			Product product        `json:"product"`
 			Meta    map[string]any `json:"meta"`
@@ -107,6 +112,7 @@ func run(m *testing.M) int {
 	defer c.Close()
 	c.InvalidateAll(ctx)
 	handler = api.New(cfg, pool, c).Handler()
+	testCfg, testPool, testC = cfg, pool, c
 	return m.Run()
 }
 
@@ -550,5 +556,20 @@ func TestFixtureIDsUnique(t *testing.T) {
 func TestContractValidatorRejectsWrongShape(t *testing.T) {
 	if err := contracttest.ValidateResponse("/v1/config", "get", "200", []byte(`{"latestVersion":1}`)); err == nil {
 		t.Fatal("validator accepted a body that breaks the contract")
+	}
+}
+
+func TestGzipRespectsQZero(t *testing.T) {
+	for _, h := range []string{"identity, gzip;q=0", "gzip; q=0.0", "*;q=0", "br"} {
+		r := get(t, "/v1/catalog/products", params("limit", "60"), "Accept-Encoding", h)
+		if r.header.Get("Content-Encoding") != "" {
+			t.Fatalf("%q: compressed anyway", h)
+		}
+	}
+	for _, h := range []string{"gzip;q=0.5", "*", "br, GZIP"} {
+		r := get(t, "/v1/catalog/products", params("limit", "60"), "Accept-Encoding", h)
+		if r.header.Get("Content-Encoding") != "gzip" {
+			t.Fatalf("%q: not compressed", h)
+		}
 	}
 }

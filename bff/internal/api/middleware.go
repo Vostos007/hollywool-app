@@ -5,6 +5,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 )
@@ -91,7 +92,7 @@ func (g *gzipWriter) finish() {
 func gzipMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Add("Vary", "Accept-Encoding")
-		if !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") || r.Method == http.MethodHead {
+		if !acceptsGzip(r.Header.Values("Accept-Encoding")) || r.Method == http.MethodHead {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -99,4 +100,35 @@ func gzipMiddleware(next http.Handler) http.Handler {
 		defer g.finish()
 		next.ServeHTTP(g, r)
 	})
+}
+
+// acceptsGzip reads Accept-Encoding with q-values: "gzip;q=0" means the client refuses gzip.
+func acceptsGzip(headers []string) bool {
+	ok := false
+	for _, h := range headers {
+		for part := range strings.SplitSeq(h, ",") {
+			coding, params, _ := strings.Cut(strings.TrimSpace(part), ";")
+			coding = strings.ToLower(strings.TrimSpace(coding))
+			if coding != "gzip" && coding != "x-gzip" && coding != "*" {
+				continue
+			}
+			q := 1.0
+			for p := range strings.SplitSeq(params, ";") {
+				k, v, _ := strings.Cut(strings.TrimSpace(p), "=")
+				if strings.EqualFold(k, "q") {
+					if f, err := strconv.ParseFloat(strings.TrimSpace(v), 64); err == nil {
+						q = f
+					}
+				}
+			}
+			if coding == "*" {
+				if q > 0 && !ok {
+					ok = true
+				}
+				continue
+			}
+			return q > 0 // an explicit gzip entry wins over "*"
+		}
+	}
+	return ok
 }

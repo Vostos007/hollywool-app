@@ -42,3 +42,59 @@ CREATE TABLE IF NOT EXISTS variants (
 CREATE INDEX IF NOT EXISTS variants_product_idx ON variants (product_id);
 CREATE INDEX IF NOT EXISTS variants_color_number_idx ON variants (color_number);
 CREATE INDEX IF NOT EXISTS variants_color_label_trgm_idx ON variants USING gin (lower(color_label) gin_trgm_ops);
+
+-- Carts. Guest carts are found by id (X-Cart-Id); customer carts by user_id (after login, later).
+CREATE TABLE IF NOT EXISTS carts (
+    id         uuid PRIMARY KEY,
+    user_id    text UNIQUE,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS carts_updated_idx ON carts (updated_at);
+
+CREATE TABLE IF NOT EXISTS cart_lines (
+    cart_id    uuid NOT NULL REFERENCES carts (id) ON DELETE CASCADE,
+    variant_id text NOT NULL,
+    quantity   integer NOT NULL CHECK (quantity BETWEEN 1 AND 999),
+    services   text[] NOT NULL DEFAULT '{}',
+    added_at   timestamptz NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY (cart_id, variant_id)
+);
+
+-- Customers of the app: one row per verified e-mail, linked to the shop account (Bitrix user id).
+CREATE TABLE IF NOT EXISTS customers (
+    id           uuid PRIMARY KEY,
+    email        text NOT NULL UNIQUE,
+    shop_user_id integer NOT NULL,
+    created_at   timestamptz NOT NULL DEFAULT now()
+);
+
+-- One-time login codes. Only an HMAC of the code is stored.
+CREATE TABLE IF NOT EXISTS otp_challenges (
+    id         uuid PRIMARY KEY,
+    email      text NOT NULL,
+    code_hash  bytea NOT NULL,
+    attempts   integer NOT NULL DEFAULT 0,
+    client_ip  text NOT NULL DEFAULT '',
+    created_at timestamptz NOT NULL DEFAULT now(),
+    expires_at timestamptz NOT NULL,
+    used_at    timestamptz
+);
+
+CREATE INDEX IF NOT EXISTS otp_email_idx ON otp_challenges (email, created_at DESC);
+CREATE INDEX IF NOT EXISTS otp_ip_idx ON otp_challenges (client_ip, created_at DESC);
+
+-- Refresh-token sessions. Rotation keeps a family; reuse of a rotated token revokes the family.
+CREATE TABLE IF NOT EXISTS sessions (
+    id           uuid PRIMARY KEY,
+    family       uuid NOT NULL,
+    customer_id  uuid NOT NULL REFERENCES customers (id) ON DELETE CASCADE,
+    refresh_hash bytea NOT NULL UNIQUE,
+    created_at   timestamptz NOT NULL DEFAULT now(),
+    expires_at   timestamptz NOT NULL,
+    rotated_at   timestamptz,
+    revoked_at   timestamptz
+);
+
+CREATE INDEX IF NOT EXISTS sessions_family_idx ON sessions (family);

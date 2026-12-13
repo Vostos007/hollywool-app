@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../models.dart';
+import 'theme.dart';
 
 class PriceBlock extends StatelessWidget {
   const PriceBlock({super.key, required this.price, this.large = false});
@@ -27,7 +28,7 @@ class PriceBlock extends StatelessWidget {
           children: [
             Text(
               '${price.from ? 'от ' : ''}${price.current}',
-              style: main.copyWith(color: price.old != null ? Colors.red.shade700 : null),
+              style: main.copyWith(color: price.old != null ? Hw.terracotta : null),
             ),
             if (price.old != null) Text('${price.old}', style: sub.copyWith(decoration: TextDecoration.lineThrough)),
             if (large && price.unitLabel != null) Text(price.unitLabel!, style: sub),

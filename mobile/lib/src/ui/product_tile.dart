@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../models.dart';
 import 'price.dart';
 import 'swatch.dart';
+import 'theme.dart';
 
 const _badgeLabels = {
   'new': 'Новинка',
@@ -52,12 +53,12 @@ class ProductTileCard extends StatelessWidget {
                               Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                 decoration: BoxDecoration(
-                                  color: b == 'sale' ? Colors.red.shade700 : Colors.white.withValues(alpha: .92),
+                                  color: b == 'sale' ? Hw.terracotta : Hw.milk.withValues(alpha: .92),
                                   borderRadius: BorderRadius.circular(6),
                                 ),
                                 child: Text(
                                   _badgeLabels[b]!,
-                                  style: t.labelSmall!.copyWith(color: b == 'sale' ? Colors.white : null),
+                                  style: t.labelSmall!.copyWith(color: b == 'sale' ? Hw.beige : null),
                                 ),
                               ),
                         ],
@@ -87,12 +88,12 @@ class ProductTileCard extends StatelessWidget {
                     ),
                   Text(tile.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: t.bodyMedium),
                   if (tile.shortFacts['skein'] != null)
-                    Text(tile.shortFacts['skein']!, style: t.bodySmall!.copyWith(color: Colors.black54)),
+                    Text(tile.shortFacts['skein']!, style: t.bodySmall!.copyWith(color: Hw.muted)),
                   const SizedBox(height: 4),
                   if (tile.inStock)
                     PriceBlock(price: tile.price)
                   else
-                    Text('Нет в наличии', style: t.bodyMedium!.copyWith(color: Colors.black54)),
+                    Text('Нет в наличии', style: t.bodyMedium!.copyWith(color: Hw.muted)),
                 ],
               ),
             ),

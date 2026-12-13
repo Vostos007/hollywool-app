@@ -4,6 +4,10 @@ import 'package:material_ui/material_ui.dart';
 
 import 'src/config.dart';
 import 'src/data/api_repository.dart';
+import 'src/data/auth_controller.dart';
+import 'src/data/auth_repository.dart';
+import 'src/data/cart_controller.dart';
+import 'src/data/cart_repository.dart';
 import 'src/data/catalog_repository.dart';
 import 'src/data/demo_repository.dart';
 import 'src/ui/catalog_screen.dart';
@@ -12,17 +16,33 @@ import 'src/update/update_banner.dart';
 import 'src/update/updater.dart';
 
 void main() {
+  WidgetsFlutterBinding.ensureInitialized();
   final CatalogRepository repository = AppConfig.demoMode
       ? DemoCatalogRepository()
       : ApiCatalogRepository(AppConfig.apiBaseUrl);
-  runApp(HollywoolApp(repository: repository, updater: Updater()));
+  late final ApiCartRepository apiCarts;
+  final auth = AuthController(
+    AppConfig.demoMode ? DemoAuthRepository() : ApiAuthRepository(AppConfig.apiBaseUrl),
+    guestCartId: AppConfig.demoMode ? null : () => apiCarts.guestCartId(),
+  );
+  final CartRepository carts = AppConfig.demoMode
+      ? LocalCartRepository(repository)
+      : apiCarts = ApiCartRepository(AppConfig.apiBaseUrl, tokens: auth);
+  runApp(
+    HollywoolApp(
+      repository: repository,
+      updater: Updater(),
+      cart: CartController(carts, auth: auth),
+    ),
+  );
 }
 
 class HollywoolApp extends StatefulWidget {
-  const HollywoolApp({super.key, required this.repository, required this.updater});
+  const HollywoolApp({super.key, required this.repository, required this.updater, required this.cart});
 
   final CatalogRepository repository;
   final Updater updater;
+  final CartController cart;
 
   @override
   State<HollywoolApp> createState() => _HollywoolAppState();
@@ -34,6 +54,8 @@ class _HollywoolAppState extends State<HollywoolApp> with WidgetsBindingObserver
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     unawaited(widget.updater.check());
+    unawaited(widget.cart.auth?.restore() ?? Future<void>.value());
+    unawaited(widget.cart.load());
   }
 
   @override
@@ -57,6 +79,7 @@ class _HollywoolAppState extends State<HollywoolApp> with WidgetsBindingObserver
         repository: widget.repository,
         banner: widget.updater.enabled ? UpdateBanner(updater: widget.updater) : null,
         updater: widget.updater,
+        cart: widget.cart,
       ),
     );
   }

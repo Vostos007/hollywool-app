@@ -1,15 +1,26 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../data/cart_controller.dart';
 import '../data/catalog_repository.dart';
 import '../models.dart';
 import '../search_text.dart';
+import 'cart_screen.dart';
 import 'price.dart';
 import 'swatch.dart';
+import 'theme.dart';
 
 class ProductScreen extends StatefulWidget {
-  const ProductScreen({super.key, required this.repository, required this.productId, this.title, this.variantId});
+  const ProductScreen({
+    super.key,
+    required this.repository,
+    required this.productId,
+    this.title,
+    this.variantId,
+    this.cart,
+  });
 
   final CatalogRepository repository;
+  final CartController? cart;
   final String productId;
   final String? title;
   final String? variantId;
@@ -49,17 +60,18 @@ class _ProductScreenState extends State<ProductScreen> {
             body: const Center(child: CircularProgressIndicator()),
           );
         }
-        return _ProductView(product: snap.data!, initialVariantId: widget.variantId);
+        return _ProductView(product: snap.data!, initialVariantId: widget.variantId, cart: widget.cart);
       },
     );
   }
 }
 
 class _ProductView extends StatefulWidget {
-  const _ProductView({required this.product, this.initialVariantId});
+  const _ProductView({required this.product, this.initialVariantId, this.cart});
 
   final Product product;
   final String? initialVariantId;
+  final CartController? cart;
 
   @override
   State<_ProductView> createState() => _ProductViewState();
@@ -120,8 +132,9 @@ class _ProductViewState extends State<_ProductView> {
           SliverAppBar(
             pinned: true,
             expandedHeight: isColor ? 260 : 120,
+            actions: [if (widget.cart != null) CartButton(cart: widget.cart!)],
             flexibleSpace: FlexibleSpaceBar(
-              background: isColor ? _SelectedColorHero(variant: _selected) : const ColoredBox(color: Color(0xFFEFE8E0)),
+              background: isColor ? _SelectedColorHero(variant: _selected) : const ColoredBox(color: Hw.placeholder),
             ),
           ),
           SliverPadding(
@@ -135,7 +148,7 @@ class _ProductViewState extends State<_ProductView> {
                     padding: const EdgeInsets.only(top: 4),
                     child: Row(
                       children: [
-                        const Icon(Icons.star_rounded, size: 18, color: Color(0xFFE0A100)),
+                        const Icon(Icons.star_rounded, size: 18, color: Hw.star),
                         Text(' ${p.ratingAverage?.toStringAsFixed(1)} · ${p.ratingCount} отзывов', style: t.bodySmall),
                       ],
                     ),
@@ -149,9 +162,7 @@ class _ProductViewState extends State<_ProductView> {
                     stockText(_selected.stock),
                   ].join(' · '),
                   key: const Key('selected-variant'),
-                  style: t.bodyMedium!.copyWith(
-                    color: _selected.stock.available ? Colors.green.shade800 : Colors.black54,
-                  ),
+                  style: t.bodyMedium!.copyWith(color: _selected.stock.available ? Hw.olive : Hw.muted),
                 ),
                 const SizedBox(height: 20),
                 Row(
@@ -201,7 +212,7 @@ class _ProductViewState extends State<_ProductView> {
                         children: [
                           SizedBox(
                             width: 130,
-                            child: Text(prop.name, style: t.bodyMedium!.copyWith(color: Colors.black54)),
+                            child: Text(prop.name, style: t.bodyMedium!.copyWith(color: Hw.muted)),
                           ),
                           Expanded(child: Text(prop.value, style: t.bodyMedium)),
                         ],
@@ -226,7 +237,12 @@ class _ProductViewState extends State<_ProductView> {
           ),
         ],
       ),
-      bottomNavigationBar: _BuyBar(variant: _selected, qty: _qty, onQty: (q) => setState(() => _qty = q)),
+      bottomNavigationBar: _BuyBar(
+        variant: _selected,
+        qty: _qty,
+        onQty: (q) => setState(() => _qty = q),
+        cart: widget.cart,
+      ),
     );
   }
 
@@ -282,7 +298,7 @@ class _ProductViewState extends State<_ProductView> {
                   const SizedBox(height: 2),
                   Text(
                     v.swatch?.number ?? '',
-                    style: t.labelSmall!.copyWith(color: v.stock.available ? null : Colors.black38),
+                    style: t.labelSmall!.copyWith(color: v.stock.available ? null : Hw.muted.withValues(alpha: .6)),
                   ),
                 ],
               ),
@@ -349,11 +365,30 @@ class _SelectedColorHero extends StatelessWidget {
 }
 
 class _BuyBar extends StatelessWidget {
-  const _BuyBar({required this.variant, required this.qty, required this.onQty});
+  const _BuyBar({required this.variant, required this.qty, required this.onQty, this.cart});
 
   final Variant variant;
   final int qty;
   final ValueChanged<int> onQty;
+  final CartController? cart;
+
+  Future<void> _add(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context)..hideCurrentSnackBar();
+    final c = cart;
+    if (c == null) return;
+    try {
+      await c.add(variant, qty);
+      final name = variant.swatch?.label ?? variant.name ?? '';
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('Добавлено в корзину: $name, $qty шт.'),
+          action: SnackBarAction(label: 'Открыть', onPressed: () => openCart(context, c)),
+        ),
+      );
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text('Не получилось добавить: $e')));
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -376,17 +411,14 @@ class _BuyBar extends StatelessWidget {
             Expanded(
               child: FilledButton(
                 style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
-                onPressed: () => ScaffoldMessenger.of(context)
-                  ..hideCurrentSnackBar()
-                  ..showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        can
-                            ? 'Корзина появится в следующей версии приложения'
-                            : 'Подписка на поступление появится в следующей версии',
-                      ),
-                    ),
-                  ),
+                key: const Key('add-to-cart'),
+                onPressed: can && cart != null
+                    ? () => _add(context)
+                    : () => ScaffoldMessenger.of(context)
+                        ..hideCurrentSnackBar()
+                        ..showSnackBar(
+                          const SnackBar(content: Text('Подписка на поступление появится в следующей версии')),
+                        ),
                 child: Text(
                   can ? 'В корзину · ${Money(variant.price.current.amountMinor * qty)}' : 'Сообщить о поступлении',
                 ),
