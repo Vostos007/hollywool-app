@@ -9,12 +9,11 @@ from contextlib import asynccontextmanager
 from typing import Annotated, Any
 from urllib.parse import urlencode
 
-import orjson
 from fastapi import FastAPI, HTTPException, Path, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import __version__
+from . import __version__, jsonutil
 from .cache import Cache
 from .db import create_pool, ensure_schema
 from .repository import BadRequestError, CatalogRepository, decode_cursor, parse_filters
@@ -38,7 +37,7 @@ def problem(status: int, title: str, detail: str | None = None, code: str | None
         body["detail"] = detail
     if code:
         body["code"] = code
-    return Response(content=orjson.dumps(body), status_code=status, media_type="application/problem+json")
+    return Response(content=jsonutil.dumps(body), status_code=status, media_type="application/problem+json")
 
 
 def _filters_from(request: Request) -> dict[str, str]:
@@ -107,7 +106,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def healthz(request: Request) -> Response:
         async with request.app.state.pool.acquire() as conn:
             await conn.fetchval("SELECT 1")
-        return json_response(orjson.dumps({"status": "ok", "cache": await cache(request).ping()}))
+        return json_response(jsonutil.dumps({"status": "ok", "cache": await cache(request).ping()}))
 
     # -------------------------------------------------------------- config
 
@@ -121,14 +120,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "latestVersion": settings.latest_version,
             "features": {"stockAlerts": False, "dyeLot": False, "knitAlongs": False, "checkout": False},
         }
-        return json_response(orjson.dumps(body))
+        return json_response(jsonutil.dumps(body))
 
     # ------------------------------------------------------------- catalog
 
     @app.get("/v1/home")
     async def get_home(request: Request) -> Response:
         async def produce() -> bytes:
-            return orjson.dumps(await repo(request).home())
+            return jsonutil.dumps(await repo(request).home())
 
         body = await cache(request).get_or_set("home", settings.cache_ttl_list, produce)
         assert body is not None  # noqa: S101
@@ -137,7 +136,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/v1/catalog/sections")
     async def list_sections(request: Request) -> Response:
         async def produce() -> bytes:
-            return orjson.dumps({"items": await repo(request).sections()})
+            return jsonutil.dumps({"items": await repo(request).sections()})
 
         body = await cache(request).get_or_set("sections", settings.cache_ttl_list, produce)
         assert body is not None  # noqa: S101
@@ -162,7 +161,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
 
         async def produce() -> bytes:
-            return orjson.dumps(await repo(request).list_products(q))
+            return jsonutil.dumps(await repo(request).list_products(q))
 
         body = await cache(request).get_or_set(_cache_key("list", request), settings.cache_ttl_list, produce)
         assert body is not None  # noqa: S101
@@ -177,7 +176,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if found is None:
                 return None
             doc, version = found
-            return version.encode() + b"\n" + orjson.dumps(doc)
+            return version.encode() + b"\n" + jsonutil.dumps(doc)
 
         cached = await cache(request).get_or_set("product:" + product_id, settings.cache_ttl_product, produce)
         if cached is None:
@@ -191,7 +190,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/v1/catalog/variants")
     async def get_variants(request: Request, ids: Annotated[str, Query(min_length=1, max_length=8000)]) -> Response:
         id_list = [i for i in ids.split(",") if i][:200]
-        return json_response(orjson.dumps({"items": await repo(request).variants(id_list)}))
+        return json_response(jsonutil.dumps({"items": await repo(request).variants(id_list)}))
 
     # -------------------------------------------------------------- search
 
@@ -209,7 +208,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         async def produce() -> bytes:
             ids = await repo(request).search_ids(q)
             query = CatalogQuery(filters=filters, sort=sort, offset=offset, limit=limit, search_ids=ids)
-            return orjson.dumps(await repo(request).list_products(query))
+            return jsonutil.dumps(await repo(request).list_products(query))
 
         body = await cache(request).get_or_set(_cache_key("search", request), settings.cache_ttl_list, produce)
         assert body is not None  # noqa: S101
@@ -217,7 +216,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/v1/search/suggest")
     async def suggest(request: Request, q: Annotated[str, Query(min_length=1, max_length=100)]) -> Response:
-        return json_response(orjson.dumps({"items": await repo(request).suggest(q)}))
+        return json_response(jsonutil.dumps({"items": await repo(request).suggest(q)}))
 
     return app
 
