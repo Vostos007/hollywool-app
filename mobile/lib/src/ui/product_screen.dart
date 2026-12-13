@@ -7,6 +7,7 @@ import '../search_text.dart';
 import 'cart_screen.dart';
 import 'price.dart';
 import 'swatch.dart';
+import 'theme.dart';
 
 class ProductScreen extends StatefulWidget {
   const ProductScreen({
@@ -133,7 +134,7 @@ class _ProductViewState extends State<_ProductView> {
             expandedHeight: isColor ? 260 : 120,
             actions: [if (widget.cart != null) CartButton(cart: widget.cart!)],
             flexibleSpace: FlexibleSpaceBar(
-              background: isColor ? _SelectedColorHero(variant: _selected) : const ColoredBox(color: Color(0xFFEFE8E0)),
+              background: isColor ? _SelectedColorHero(variant: _selected) : const ColoredBox(color: Hw.placeholder),
             ),
           ),
           SliverPadding(
@@ -147,7 +148,7 @@ class _ProductViewState extends State<_ProductView> {
                     padding: const EdgeInsets.only(top: 4),
                     child: Row(
                       children: [
-                        const Icon(Icons.star_rounded, size: 18, color: Color(0xFFE0A100)),
+                        const Icon(Icons.star_rounded, size: 18, color: Hw.star),
                         Text(' ${p.ratingAverage?.toStringAsFixed(1)} · ${p.ratingCount} отзывов', style: t.bodySmall),
                       ],
                     ),
@@ -161,9 +162,7 @@ class _ProductViewState extends State<_ProductView> {
                     stockText(_selected.stock),
                   ].join(' · '),
                   key: const Key('selected-variant'),
-                  style: t.bodyMedium!.copyWith(
-                    color: _selected.stock.available ? Colors.green.shade800 : Colors.black54,
-                  ),
+                  style: t.bodyMedium!.copyWith(color: _selected.stock.available ? Hw.olive : Hw.muted),
                 ),
                 const SizedBox(height: 20),
                 Row(
@@ -213,7 +212,7 @@ class _ProductViewState extends State<_ProductView> {
                         children: [
                           SizedBox(
                             width: 130,
-                            child: Text(prop.name, style: t.bodyMedium!.copyWith(color: Colors.black54)),
+                            child: Text(prop.name, style: t.bodyMedium!.copyWith(color: Hw.muted)),
                           ),
                           Expanded(child: Text(prop.value, style: t.bodyMedium)),
                         ],
@@ -299,7 +298,7 @@ class _ProductViewState extends State<_ProductView> {
                   const SizedBox(height: 2),
                   Text(
                     v.swatch?.number ?? '',
-                    style: t.labelSmall!.copyWith(color: v.stock.available ? null : Colors.black38),
+                    style: t.labelSmall!.copyWith(color: v.stock.available ? null : Hw.muted.withValues(alpha: .6)),
                   ),
                 ],
               ),

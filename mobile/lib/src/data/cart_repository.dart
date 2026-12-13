@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models.dart';
+import 'auth_controller.dart';
 import 'catalog_repository.dart';
 
 /// Small persistent key-value storage (the cart id, the demo cart). In tests: [MemoryStore].
@@ -47,7 +48,7 @@ const _cartIdKey = 'cart.id';
 
 /// Guest cart on the BFF: the server issues the id (X-Cart-Id), the app keeps it between launches.
 class ApiCartRepository implements CartRepository {
-  ApiCartRepository(String baseUrl, {http.Client? client, KeyValueStore? store})
+  ApiCartRepository(String baseUrl, {http.Client? client, KeyValueStore? store, this.tokens})
     : _base = Uri.parse(baseUrl.endsWith('/') ? baseUrl : '$baseUrl/'),
       _client = client ?? http.Client(),
       _store = store ?? PrefsStore();
@@ -56,22 +57,37 @@ class ApiCartRepository implements CartRepository {
   final http.Client _client;
   final KeyValueStore _store;
 
+  /// Signed-in customers use their account cart (bearer); guests the stored cart id.
+  final TokenSource? tokens;
+
+  /// The guest cart id kept on the phone (merged into the account at sign-in).
+  Future<String?> guestCartId() => _store.read(_cartIdKey);
+
   Future<Cart> _send(String method, String path, [Object? body]) async {
-    final id = await _store.read(_cartIdKey);
+    final token = await tokens?.accessToken();
+    final id = token == null ? await _store.read(_cartIdKey) : null;
     final req = http.Request(method, _base.resolve(path))
       ..headers.addAll({
         'Accept': 'application/json',
         if (body != null) 'Content-Type': 'application/json',
         'X-Cart-Id': ?id,
+        if (token != null) 'Authorization': 'Bearer $token',
       });
     if (body != null) req.body = jsonEncode(body);
     final res = await http.Response.fromStream(await _client.send(req).timeout(const Duration(seconds: 15)));
     final json = jsonDecode(utf8.decode(res.bodyBytes)) as Json;
+    if (res.statusCode == 401 && token != null) {
+      await tokens!.sessionLost(); // the cart reloads as a guest cart
+    }
     if (res.statusCode != 200) {
       throw ApiException(res.statusCode, (json['detail'] as String?) ?? (json['title'] as String?) ?? '');
     }
     final cart = Cart.fromJson(json);
-    if (cart.id != id && cart.lines.isNotEmpty) await _store.write(_cartIdKey, cart.id);
+    if (token != null) {
+      if (await _store.read(_cartIdKey) != null) await _store.write(_cartIdKey, null); // merged at sign-in
+    } else if (cart.id != id && cart.lines.isNotEmpty) {
+      await _store.write(_cartIdKey, cart.id);
+    }
     return cart;
   }
 

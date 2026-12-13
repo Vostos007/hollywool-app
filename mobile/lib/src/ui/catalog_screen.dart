@@ -9,6 +9,8 @@ import '../models.dart';
 import '../update/updater.dart';
 import 'about_screen.dart';
 import 'cart_screen.dart';
+import 'login_screen.dart';
+import 'theme.dart';
 import 'filters_sheet.dart';
 import 'product_screen.dart';
 import 'product_tile.dart';
@@ -156,7 +158,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
                   child: Row(
                     children: [
-                      Text('Hollywool', style: t.headlineSmall!.copyWith(fontWeight: FontWeight.w700)),
+                      const Wordmark(),
                       const Spacer(),
                       if (AppConfig.demoMode)
                         Tooltip(
@@ -167,6 +169,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
                             labelStyle: t.labelSmall,
                           ),
                         ),
+                      if (widget.cart?.auth != null) AccountButton(auth: widget.cart!.auth!),
                       if (widget.cart != null) CartButton(cart: widget.cart!),
                       if (widget.updater != null)
                         IconButton(
@@ -279,8 +282,8 @@ class _CatalogScreenState extends State<CatalogScreen> {
                       return SliverGrid.builder(
                         gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                           crossAxisCount: columns,
-                          mainAxisSpacing: 10,
-                          crossAxisSpacing: 10,
+                          mainAxisSpacing: 16,
+                          crossAxisSpacing: 16,
                           mainAxisExtent: tileWidth / 1.4 + textBlock,
                         ),
                         itemCount: _items.length,

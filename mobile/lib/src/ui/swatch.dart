@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../models.dart';
+import 'theme.dart';
 
 Color parseHex(String hex) {
   final v = int.tryParse(hex.replaceFirst('#', ''), radix: 16) ?? 0x999999;
@@ -31,7 +32,7 @@ class SwatchDot extends StatelessWidget {
       padding: EdgeInsets.all(selected ? 2.5 : 0),
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        border: Border.all(color: selected ? scheme.primary : Colors.black12, width: selected ? 2 : 1),
+        border: Border.all(color: selected ? scheme.primary : Hw.line, width: selected ? 2 : 1),
       ),
       child: CustomPaint(painter: _SwatchPainter(colors, crossed: !available)),
     );
@@ -81,8 +82,8 @@ class YarnCover extends StatelessWidget {
   Widget build(BuildContext context) {
     if (swatches.isEmpty) {
       return ColoredBox(
-        color: const Color(0xFFEFE8E0),
-        child: Center(child: Icon(icon ?? Icons.inventory_2_outlined, size: 40, color: Colors.brown.shade300)),
+        color: Hw.placeholder,
+        child: Center(child: Icon(icon ?? Icons.inventory_2_outlined, size: 40, color: Hw.brown.withValues(alpha: .5))),
       );
     }
     final shown = swatches.take(6).toList();

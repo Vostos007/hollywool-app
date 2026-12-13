@@ -1,13 +1,35 @@
 import 'package:flutter/foundation.dart';
 
 import '../models.dart';
+import 'auth_controller.dart';
 import 'cart_repository.dart';
 
 /// App-wide cart state: the screens listen to it, the badge shows [Cart.itemCount].
 class CartController extends ChangeNotifier {
-  CartController(this._repo);
+  CartController(this._repo, {this.auth}) {
+    // Sign-in merges the guest cart on the server, sign-out shows the guest cart again.
+    auth?.addListener(_onAuthChanged);
+  }
 
   final CartRepository _repo;
+
+  /// The session; null in builds or tests without sign-in.
+  final AuthController? auth;
+  bool _wasSignedIn = false;
+
+  void _onAuthChanged() {
+    final now = auth!.signedIn;
+    if (now != _wasSignedIn) {
+      _wasSignedIn = now;
+      load();
+    }
+  }
+
+  @override
+  void dispose() {
+    auth?.removeListener(_onAuthChanged);
+    super.dispose();
+  }
 
   Cart cart = Cart.empty;
   bool busy = false;

@@ -2,7 +2,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/cart_controller.dart';
 import '../models.dart';
+import 'login_screen.dart';
 import 'swatch.dart';
+import 'theme.dart';
 
 String problemText(CartProblem p) => switch (p) {
   CartProblem.outOfStock => 'Закончилось — не войдёт в заказ',
@@ -38,8 +40,10 @@ class CartButton extends StatelessWidget {
   }
 }
 
-void openCart(BuildContext context, CartController cart) =>
-    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => CartScreen(cart: cart)));
+void openCart(BuildContext context, CartController cart) {
+  ScaffoldMessenger.of(context).hideCurrentSnackBar(); // "added to cart" belongs to the product screen
+  Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => CartScreen(cart: cart)));
+}
 
 class CartScreen extends StatefulWidget {
   const CartScreen({super.key, required this.cart});
@@ -100,13 +104,15 @@ class _CartScreenState extends State<CartScreen> {
                   ),
                 )
               : ListView.separated(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  padding: const EdgeInsets.all(Hw.s3),
                   itemCount: c.lines.length,
-                  separatorBuilder: (_, _) => const Divider(height: 1),
-                  itemBuilder: (context, i) => _LineTile(
-                    line: c.lines[i],
-                    onQuantity: (q) => _guard(() => widget.cart.setQuantity(c.lines[i].variant.id, q)),
-                    onRemove: () => _guard(() => widget.cart.remove(c.lines[i].variant.id)),
+                  separatorBuilder: (_, _) => const SizedBox(height: Hw.s2),
+                  itemBuilder: (context, i) => Card(
+                    child: _LineTile(
+                      line: c.lines[i],
+                      onQuantity: (q) => _guard(() => widget.cart.setQuantity(c.lines[i].variant.id, q)),
+                      onRemove: () => _guard(() => widget.cart.remove(c.lines[i].variant.id)),
+                    ),
                   ),
                 ),
           bottomNavigationBar: c.lines.isEmpty
@@ -135,12 +141,20 @@ class _CartScreenState extends State<CartScreen> {
                             child: Text(c.estimateNote, style: t.bodySmall),
                           ),
                         FilledButton(
-                          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
-                          onPressed: () => ScaffoldMessenger.of(context)
-                            ..hideCurrentSnackBar()
-                            ..showSnackBar(
-                              const SnackBar(content: Text('Оформление заказа появится в одной из следующих сборок')),
-                            ),
+                          key: const Key('checkout'),
+                          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+                          onPressed: () async {
+                            final auth = widget.cart.auth;
+                            if (auth != null && !auth.signedIn) {
+                              final ok = await openLogin(context, auth, reason: 'Чтобы оформить заказ, войдите');
+                              if (!ok || !context.mounted) return;
+                            }
+                            ScaffoldMessenger.of(context)
+                              ..hideCurrentSnackBar()
+                              ..showSnackBar(
+                                const SnackBar(content: Text('Оформление заказа появится в одной из следующих сборок')),
+                              );
+                          },
                           child: const Text('Перейти к оформлению'),
                         ),
                       ],
@@ -183,7 +197,7 @@ class _LineTile extends StatelessWidget {
                 if (problem != null)
                   Padding(
                     padding: const EdgeInsets.only(top: 4),
-                    child: Text(problemText(problem), style: t.bodySmall!.copyWith(color: Colors.red.shade700)),
+                    child: Text(problemText(problem), style: t.bodySmall!.copyWith(color: Hw.errorText)),
                   ),
                 const SizedBox(height: 6),
                 Row(

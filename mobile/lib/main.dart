@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 
 import 'src/config.dart';
 import 'src/data/api_repository.dart';
+import 'src/data/auth_controller.dart';
+import 'src/data/auth_repository.dart';
 import 'src/data/cart_controller.dart';
 import 'src/data/cart_repository.dart';
 import 'src/data/catalog_repository.dart';
@@ -18,10 +20,21 @@ void main() {
   final CatalogRepository repository = AppConfig.demoMode
       ? DemoCatalogRepository()
       : ApiCatalogRepository(AppConfig.apiBaseUrl);
+  late final ApiCartRepository apiCarts;
+  final auth = AuthController(
+    AppConfig.demoMode ? DemoAuthRepository() : ApiAuthRepository(AppConfig.apiBaseUrl),
+    guestCartId: AppConfig.demoMode ? null : () => apiCarts.guestCartId(),
+  );
   final CartRepository carts = AppConfig.demoMode
       ? LocalCartRepository(repository)
-      : ApiCartRepository(AppConfig.apiBaseUrl);
-  runApp(HollywoolApp(repository: repository, updater: Updater(), cart: CartController(carts)));
+      : apiCarts = ApiCartRepository(AppConfig.apiBaseUrl, tokens: auth);
+  runApp(
+    HollywoolApp(
+      repository: repository,
+      updater: Updater(),
+      cart: CartController(carts, auth: auth),
+    ),
+  );
 }
 
 class HollywoolApp extends StatefulWidget {
@@ -41,6 +54,7 @@ class _HollywoolAppState extends State<HollywoolApp> with WidgetsBindingObserver
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     unawaited(widget.updater.check());
+    unawaited(widget.cart.auth?.restore() ?? Future<void>.value());
     unawaited(widget.cart.load());
   }
 
