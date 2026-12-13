@@ -14,6 +14,7 @@ code and plug in through `SitePolicyInterface`.
 | Virtual order | `hollywool:mobileapi.checkout.quote` | Totals, discounts, coupons, delivery and payment options computed by the shop engine and the site policy. Nothing is saved. |
 | Orders | `hollywool:mobileapi.order.create` (header `Idempotency-Key`) | Creates the order through the normal Bitrix save, so every `OnSaleOrderBeforeSaved` / `OnSaleOrderSaved` rule of the site applies. Retries never create a second order. |
 | | `hollywool:mobileapi.order.list`, `order.get` | Order history of one buyer. |
+| Login code | `hollywool:mobileapi.auth.sendCode` `{email, code, ttlMinutes}` → `{sent}` | Sends the app login code through the site's mail at once (mail event `HW_MOBILE_LOGIN_CODE`, template created on install). The BFF generates, rate-limits and checks the code. |
 | Buyer | `hollywool:mobileapi.user.resolve` `{email, name?, phone?}` → `{userId, created, ambiguous}` | Called only after the BFF has verified the e-mail (code or Sber ID). Returns the site account with that e-mail or creates one. Inactive accounts → 403 `HW_ACCOUNT_BLOCKED`; staff (admin group, option `staff_group_ids`) → 403 `HW_STAFF_ACCOUNT`. |
 
 All actions are `POST` with a JSON body and are called only by the BFF:

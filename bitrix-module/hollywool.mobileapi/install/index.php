@@ -37,6 +37,7 @@ class hollywool_mobileapi extends CModule
         ModuleManager::registerModule($this->MODULE_ID);
         $this->InstallEvents();
         $this->installAgents();
+        $this->installMailEvent();
     }
 
     public function DoUninstall()
@@ -83,6 +84,37 @@ class hollywool_mobileapi extends CModule
     {
         \CAgent::AddAgent('\\Hollywool\\MobileApi\\Outbox\\OutboxRepository::cleanupAgent();', $this->MODULE_ID, 'N', 86400);
         \CAgent::AddAgent('\\Hollywool\\MobileApi\\Idempotency\\IdempotencyStore::cleanupAgent();', $this->MODULE_ID, 'N', 86400);
+    }
+
+    /** Mail event for app login codes; idempotent, keeps a template edited by the shop. */
+    public function installMailEvent(): void
+    {
+        $name = 'HW_MOBILE_LOGIN_CODE';
+        if (!\CEventType::GetList(['TYPE_ID' => $name, 'LID' => 'ru'])->Fetch()) {
+            (new \CEventType())->Add([
+                'LID' => 'ru',
+                'EVENT_NAME' => $name,
+                'NAME' => 'Код входа в мобильное приложение',
+                'DESCRIPTION' => "#EMAIL_TO# - e-mail покупателя\n#CODE# - код входа\n#TTL_MINUTES# - срок действия, минут",
+            ]);
+        }
+        if (!\CEventMessage::GetList('id', 'asc', ['TYPE_ID' => $name])->Fetch()) {
+            $sites = [];
+            $rs = \CSite::GetList('sort', 'asc', ['ACTIVE' => 'Y']);
+            while ($site = $rs->Fetch()) {
+                $sites[] = $site['LID'];
+            }
+            (new \CEventMessage())->Add([
+                'ACTIVE' => 'Y',
+                'EVENT_NAME' => $name,
+                'LID' => $sites,
+                'EMAIL_FROM' => '#DEFAULT_EMAIL_FROM#',
+                'EMAIL_TO' => '#EMAIL_TO#',
+                'SUBJECT' => 'Код входа в приложение Hollywool: #CODE#',
+                'BODY_TYPE' => 'text',
+                'MESSAGE' => "Код входа в приложение Hollywool: #CODE#\n\nКод действует #TTL_MINUTES# мин. Никому его не сообщай.\nЕсли ты не входил в приложение, просто удали это письмо.",
+            ]);
+        }
     }
 
     /** @return list<string> */
