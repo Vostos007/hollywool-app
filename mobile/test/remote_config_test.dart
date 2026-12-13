@@ -1,12 +1,18 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hollywool/main.dart';
+import 'package:hollywool/src/data/cart_controller.dart';
+import 'package:hollywool/src/data/cart_repository.dart';
 import 'package:hollywool/src/remote/force_update_screen.dart';
 import 'package:hollywool/src/remote/remote_config.dart';
 import 'package:hollywool/src/update/updater.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
+
+import 'helpers.dart';
 
 RemoteConfig _config(Object body, {int status = 200, String appVersion = '1.2.0', List<Uri>? calls}) => RemoteConfig(
   baseUrl: 'https://bff.test/api',
@@ -87,5 +93,35 @@ void main() {
   testWidgets('test build: force update screen has the update button', (tester) async {
     await tester.pumpWidget(MaterialApp(home: ForceUpdateScreen(updater: Updater(enabled: true))));
     expect(find.byKey(const ValueKey('force-update')), findsOneWidget);
+  });
+
+  testWidgets('update gate covers screens already pushed on the navigator', (tester) async {
+    var min = '0.1.0';
+    final config = RemoteConfig(
+      baseUrl: 'https://bff.test',
+      platform: 'android',
+      appVersion: '1.0.0',
+      client: MockClient((_) async => http.Response(jsonEncode({'minSupportedVersion': min, 'features': {}}), 200)),
+    );
+    final catalog = demoRepository();
+    await tester.pumpWidget(
+      HollywoolApp(
+        repository: catalog,
+        updater: Updater(enabled: false),
+        cart: CartController(LocalCartRepository(catalog, store: MemoryStore())),
+        remoteConfig: config,
+      ),
+    );
+    await tester.pumpAndSettle();
+    final nav = tester.state<NavigatorState>(find.byType(Navigator).first);
+    unawaited(nav.push(MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('open screen')))));
+    await tester.pumpAndSettle();
+    expect(find.text('open screen'), findsOneWidget);
+
+    min = '2.0.0';
+    await tester.runAsync(config.refresh);
+    await tester.pumpAndSettle();
+    expect(find.byType(ForceUpdateScreen), findsOneWidget);
+    expect(find.text('open screen'), findsNothing);
   });
 }
