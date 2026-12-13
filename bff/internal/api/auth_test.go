@@ -15,6 +15,7 @@ import (
 	"github.com/Vostos007/hollywool-app/bff/internal/api"
 	"github.com/Vostos007/hollywool-app/bff/internal/auth"
 	"github.com/Vostos007/hollywool-app/bff/internal/bitrix"
+	"github.com/Vostos007/hollywool-app/bff/internal/checkout"
 	"github.com/Vostos007/hollywool-app/bff/internal/contracttest"
 )
 
@@ -69,7 +70,10 @@ func authSrv(t *testing.T) http.Handler {
 		if err != nil {
 			t.Fatal(err)
 		}
-		authHandler = app.WithAuth(svc).Handler()
+		authHandler = app.WithAuth(svc).WithCheckout(checkout.New(testPool, store, app.Carts(), checkout.Settings{
+			ShopURL: "https://shop.test", DefaultLocationCode: "0000103664",
+			DeliveryServices: map[int]string{2: "store_pickup"}, PaymentKinds: map[int]string{1: "card_online"},
+		})).Handler()
 	})
 	return authHandler
 }
@@ -92,12 +96,17 @@ func expect(t *testing.T, r resp, status int, path, method string, out any) {
 	if r.status != status {
 		t.Fatalf("%s %s: status %d, want %d: %s", method, path, r.status, status, r.body)
 	}
-	st := map[int]string{200: "200", 202: "202", 401: "401", 429: "429"}[status]
+	st := map[int]string{200: "200", 201: "201", 202: "202", 401: "401", 404: "404", 409: "409", 429: "429"}[status]
 	if st == "" {
 		st = "default"
 	}
 	if len(r.body) > 0 {
-		if err := contracttest.ValidateResponse(path, method, st, r.body); err != nil {
+		err := contracttest.ValidateResponse(path, method, st, r.body)
+		if err != nil && strings.Contains(err.Error(), "in spec") && st != "default" {
+			st = "default" // the operation documents this status only through its default response
+			err = contracttest.ValidateResponse(path, method, st, r.body)
+		}
+		if err != nil {
 			t.Fatalf("contract %s %s %s: %v\n%s", method, path, st, err, r.body)
 		}
 	}

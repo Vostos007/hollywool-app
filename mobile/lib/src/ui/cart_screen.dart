@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/cart_controller.dart';
 import '../models.dart';
+import 'checkout_screen.dart';
 import 'login_screen.dart';
 import 'swatch.dart';
 import 'theme.dart';
@@ -149,11 +150,16 @@ class _CartScreenState extends State<CartScreen> {
                               final ok = await openLogin(context, auth, reason: 'Чтобы оформить заказ, войдите');
                               if (!ok || !context.mounted) return;
                             }
-                            ScaffoldMessenger.of(context)
-                              ..hideCurrentSnackBar()
-                              ..showSnackBar(
-                                const SnackBar(content: Text('Оформление заказа появится в одной из следующих сборок')),
-                              );
+                            if (!widget.cart.canCheckout) {
+                              ScaffoldMessenger.of(context)
+                                ..hideCurrentSnackBar()
+                                ..showSnackBar(
+                                  const SnackBar(content: Text('Оформление заказа скоро появится в приложении')),
+                                );
+                              return;
+                            }
+                            await Navigator.of(context)
+                                .push(MaterialPageRoute<void>(builder: (_) => CheckoutScreen(cart: widget.cart)));
                           },
                           child: const Text('Перейти к оформлению'),
                         ),

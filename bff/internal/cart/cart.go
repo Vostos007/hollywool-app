@@ -424,3 +424,49 @@ func (s *Store) view(ctx context.Context, q querier, id string) (catalog.Obj, er
 		{K: "estimateNote", V: EstimateNote},
 	}, nil
 }
+
+// Line is a cart line for checkout: the variant and the quantity, with its shop id (0: not sold in the app).
+type Line struct {
+	CartID    string
+	VariantID string
+	Quantity  int
+	ShopID    int
+}
+
+// CustomerLines returns the lines of a customer's cart in the order they were added.
+func (s *Store) CustomerLines(ctx context.Context, userID string) ([]Line, error) {
+	rows, err := s.pool.Query(ctx, `SELECT c.id::text, l.variant_id, l.quantity, coalesce(v.shop_product_id, 0)
+		FROM carts c JOIN cart_lines l ON l.cart_id = c.id LEFT JOIN variants v ON v.id = l.variant_id
+		WHERE c.user_id = $1 ORDER BY l.added_at, l.variant_id`, userID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Line, error) {
+		var l Line
+		err := r.Scan(&l.CartID, &l.VariantID, &l.Quantity, &l.ShopID)
+		return l, err
+	})
+}
+
+// RemoveOrdered takes ordered quantities out of a customer's cart after an order is placed: a line
+// added again meanwhile keeps the extra quantity.
+func (s *Store) RemoveOrdered(ctx context.Context, userID string, ordered map[string]int) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		id, err := find(ctx, tx, Owner{UserID: userID})
+		if err != nil || id == "" {
+			return err
+		}
+		for v, q := range ordered {
+			if _, err := tx.Exec(ctx, `DELETE FROM cart_lines WHERE cart_id = $1::uuid AND variant_id = $2 AND quantity <= $3`,
+				id, v, q); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `UPDATE cart_lines SET quantity = quantity - $3
+				WHERE cart_id = $1::uuid AND variant_id = $2 AND quantity > $3`, id, v, q); err != nil {
+				return err
+			}
+		}
+		_, err = tx.Exec(ctx, "UPDATE carts SET updated_at = now() WHERE id = $1::uuid", id)
+		return err
+	})
+}

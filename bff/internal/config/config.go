@@ -26,6 +26,13 @@ type Config struct {
 	BitrixURL       string
 	BitrixKeyID     string
 	BitrixKeySecret string
+	BitrixBasicAuth string // "user:password" of a test stand behind HTTP basic auth; empty in production
+
+	// Checkout: shop delivery/pay system ids mapped to contract codes, e.g. "2=store_pickup".
+	DeliveryServices    string
+	PaymentKinds        string
+	DefaultLocationCode string
+
 	// ClientIPHeader is trusted for the client address (rate limits) only behind a proxy that sets it.
 	ClientIPHeader string
 }
@@ -46,6 +53,10 @@ func FromEnv() Config {
 		BitrixKeyID:         os.Getenv("HW_BITRIX_KEY_ID"),
 		BitrixKeySecret:     os.Getenv("HW_BITRIX_KEY_SECRET"),
 		ClientIPHeader:      os.Getenv("HW_CLIENT_IP_HEADER"),
+		BitrixBasicAuth:     os.Getenv("HW_BITRIX_BASIC_AUTH"),
+		DeliveryServices:    env("HW_DELIVERY_SERVICES", "2=store_pickup"),
+		PaymentKinds:        os.Getenv("HW_PAYMENT_KINDS"),
+		DefaultLocationCode: env("HW_DEFAULT_LOCATION_CODE", "0000103664"), // Saint Petersburg in the Bitrix location base
 	}
 }
 

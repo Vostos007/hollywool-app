@@ -39,7 +39,10 @@ CREATE TABLE IF NOT EXISTS variants (
     doc          jsonb NOT NULL              -- contract Variant
 );
 
+-- Shop (Bitrix offer) id of the variant: what checkout sends to the shop module. NULL: not sold in the app.
+ALTER TABLE variants ADD COLUMN IF NOT EXISTS shop_product_id integer;
 CREATE INDEX IF NOT EXISTS variants_product_idx ON variants (product_id);
+CREATE UNIQUE INDEX IF NOT EXISTS variants_shop_product_idx ON variants (shop_product_id);
 CREATE INDEX IF NOT EXISTS variants_color_number_idx ON variants (color_number);
 CREATE INDEX IF NOT EXISTS variants_color_label_trgm_idx ON variants USING gin (lower(color_label) gin_trgm_ops);
 
@@ -98,3 +101,28 @@ CREATE TABLE IF NOT EXISTS sessions (
 );
 
 CREATE INDEX IF NOT EXISTS sessions_family_idx ON sessions (family);
+
+-- Checkout quotes: what the shop engine computed for a customer's cart. An order is created from a
+-- quote; a quote is valid for a short time and only while the cart is unchanged.
+CREATE TABLE IF NOT EXISTS quotes (
+    id           uuid PRIMARY KEY,
+    customer_id  uuid NOT NULL REFERENCES customers (id) ON DELETE CASCADE,
+    cart_hash    text NOT NULL,
+    request      jsonb NOT NULL,   -- shop module request (userId, lines, locationCode, coupon, bonusToSpend)
+    delivery_ids integer[] NOT NULL,
+    payment_ids  integer[] NOT NULL,
+    variants     jsonb NOT NULL,   -- shop product id -> variant id
+    created_at   timestamptz NOT NULL DEFAULT now(),
+    expires_at   timestamptz NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS quotes_customer_idx ON quotes (customer_id, created_at DESC);
+
+-- Idempotency-Keys of order attempts, so a retry reaches the shop (which replays it) even after the
+-- first attempt emptied the cart.
+CREATE TABLE IF NOT EXISTS order_attempts (
+    idem_key    uuid PRIMARY KEY,
+    customer_id uuid NOT NULL REFERENCES customers (id) ON DELETE CASCADE,
+    quote_id    uuid NOT NULL,
+    created_at  timestamptz NOT NULL DEFAULT now()
+);

@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/auth_controller.dart';
 import '../data/auth_repository.dart';
+import '../data/checkout_repository.dart';
+import 'checkout_screen.dart';
 import 'theme.dart';
 
 /// Opens sign-in; completes with true when the customer signed in.
@@ -201,9 +203,12 @@ class _Spinner extends StatelessWidget {
 
 /// Header button: account (signed in) or sign-in.
 class AccountButton extends StatelessWidget {
-  const AccountButton({super.key, required this.auth});
+  const AccountButton({super.key, required this.auth, this.orders});
 
   final AuthController auth;
+
+  /// Order history; null hides "Мои заказы".
+  final CheckoutRepository? Function()? orders;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -213,16 +218,21 @@ class AccountButton extends StatelessWidget {
       tooltip: auth.signedIn ? 'Профиль' : 'Войти',
       icon: Icon(auth.signedIn ? Icons.person : Icons.person_outline),
       onPressed: () => auth.signedIn
-          ? Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => AccountScreen(auth: auth)))
+          ? Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => AccountScreen(auth: auth, orders: orders?.call()),
+              ),
+            )
           : openLogin(context, auth),
     ),
   );
 }
 
 class AccountScreen extends StatelessWidget {
-  const AccountScreen({super.key, required this.auth});
+  const AccountScreen({super.key, required this.auth, this.orders});
 
   final AuthController auth;
+  final CheckoutRepository? orders;
 
   @override
   Widget build(BuildContext context) {
@@ -245,7 +255,21 @@ class AccountScreen extends StatelessWidget {
             ),
           ),
           const SizedBox(height: Hw.s3),
-          Text('Заказы и бонусы появятся здесь в следующих сборках.', style: t.bodyMedium!.copyWith(color: Hw.muted)),
+          if (orders != null) ...[
+            Card(
+              child: ListTile(
+                key: const Key('my-orders'),
+                leading: const Icon(Icons.receipt_long_outlined),
+                title: const Text('Мои заказы'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () =>
+                    Navigator.of(context)
+                        .push(MaterialPageRoute<void>(builder: (_) => OrdersScreen(repository: orders!))),
+              ),
+            ),
+            const SizedBox(height: Hw.s3),
+          ],
+          Text('Бонусы появятся здесь в следующих сборках.', style: t.bodyMedium!.copyWith(color: Hw.muted)),
           const SizedBox(height: Hw.s5),
           OutlinedButton(
             key: const Key('logout'),

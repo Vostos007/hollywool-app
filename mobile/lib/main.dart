@@ -9,6 +9,7 @@ import 'src/data/auth_repository.dart';
 import 'src/data/cart_controller.dart';
 import 'src/data/cart_repository.dart';
 import 'src/data/catalog_repository.dart';
+import 'src/data/checkout_repository.dart';
 import 'src/data/demo_repository.dart';
 import 'src/monitoring/crash_reporting.dart';
 import 'src/remote/force_update_screen.dart';
@@ -32,12 +33,22 @@ void main() {
   final CartRepository carts = AppConfig.demoMode
       ? LocalCartRepository(repository)
       : apiCarts = ApiCartRepository(AppConfig.apiBaseUrl, tokens: auth);
+  final remoteConfig = RemoteConfig();
+  final CheckoutRepository checkout = AppConfig.demoMode
+      ? DemoCheckoutRepository(carts)
+      : ApiCheckoutRepository(AppConfig.apiBaseUrl, tokens: auth);
   runApp(
     HollywoolApp(
       repository: repository,
       updater: Updater(),
-      cart: CartController(carts, auth: auth),
-      remoteConfig: RemoteConfig(),
+      cart: CartController(
+        carts,
+        auth: auth,
+        checkout: checkout,
+        // The demo build has no server flags; it shows the whole flow on the phone.
+        checkoutOn: () => AppConfig.demoMode || remoteConfig.isOn('checkout'),
+      ),
+      remoteConfig: remoteConfig,
     ),
   );
 }
@@ -93,16 +104,18 @@ class _HollywoolAppState extends State<HollywoolApp> with WidgetsBindingObserver
       title: 'Hollywool',
       debugShowCheckedModeBanner: false,
       theme: buildTheme(),
-      home: ListenableBuilder(
+      // The update gate wraps the whole navigator: screens already open (product, cart, profile)
+      // are covered too when a resume refresh finds this version unsupported.
+      builder: (context, child) => ListenableBuilder(
         listenable: widget.remoteConfig ?? Listenable.merge(const []),
-        builder: (context, _) => widget.remoteConfig?.updateRequired ?? false
-            ? ForceUpdateScreen(updater: widget.updater)
-            : CatalogScreen(
-                repository: widget.repository,
-                banner: widget.updater.enabled ? UpdateBanner(updater: widget.updater) : null,
-                updater: widget.updater,
-                cart: widget.cart,
-              ),
+        builder: (context, _) =>
+            widget.remoteConfig?.updateRequired ?? false ? ForceUpdateScreen(updater: widget.updater) : child!,
+      ),
+      home: CatalogScreen(
+        repository: widget.repository,
+        banner: widget.updater.enabled ? UpdateBanner(updater: widget.updater) : null,
+        updater: widget.updater,
+        cart: widget.cart,
       ),
     );
   }
