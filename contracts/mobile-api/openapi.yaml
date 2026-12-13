@@ -275,7 +275,7 @@ paths:
     post:
       tags: [auth]
       operationId: requestOtp
-      summary: Send a one-time code to a phone or email
+      summary: Send a one-time code by email or to Telegram (via Telegram Gateway, by phone number)
       security: []
       requestBody:
         required: true
@@ -307,6 +307,42 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/OtpVerify'
+      responses:
+        '200':
+          description: Tokens issued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenPair'
+        '401':
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+
+  /v1/auth/sber-id:
+    post:
+      tags: [auth]
+      operationId: loginWithSberId
+      summary: Exchange a Sber ID authorization code (PKCE) for tokens; links or creates the shop customer account
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [authorizationCode, codeVerifier, redirectUri]
+              properties:
+                authorizationCode:
+                  type: string
+                codeVerifier:
+                  type: string
+                redirectUri:
+                  type: string
+                cartId:
+                  type: string
+                  format: uuid
+                  description: Guest cart to merge after login
       responses:
         '200':
           description: Tokens issued
@@ -1228,10 +1264,10 @@ components:
       properties:
         channel:
           type: string
-          enum: [phone, email]
+          enum: [telegram, email]
         destination:
           type: string
-          description: E.164 phone number or email
+          description: E.164 phone number for telegram, email address for email
           maxLength: 254
 
     OtpChallenge:
@@ -1242,7 +1278,7 @@ components:
           type: string
         deliveredVia:
           type: string
-          enum: [telegram, flash_call, sms, email]
+          enum: [telegram, email]
         resendAfterSec:
           type: integer
         codeLength:
