@@ -552,3 +552,18 @@ func TestContractValidatorRejectsWrongShape(t *testing.T) {
 		t.Fatal("validator accepted a body that breaks the contract")
 	}
 }
+
+func TestGzipRespectsQZero(t *testing.T) {
+	for _, h := range []string{"identity, gzip;q=0", "gzip; q=0.0", "*;q=0", "br"} {
+		r := get(t, "/v1/catalog/products", params("limit", "60"), "Accept-Encoding", h)
+		if r.header.Get("Content-Encoding") != "" {
+			t.Fatalf("%q: compressed anyway", h)
+		}
+	}
+	for _, h := range []string{"gzip;q=0.5", "*", "br, GZIP"} {
+		r := get(t, "/v1/catalog/products", params("limit", "60"), "Accept-Encoding", h)
+		if r.header.Get("Content-Encoding") != "gzip" {
+			t.Fatalf("%q: not compressed", h)
+		}
+	}
+}
