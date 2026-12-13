@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -278,4 +279,79 @@ func TestRefreshRotationReuseAndLogout(t *testing.T) {
 		t.Fatalf("logout %d %s", r.status, r.body)
 	}
 	expect(t, call(t, h, "POST", "/v1/auth/refresh", `{"refreshToken":"`+tk3.RefreshToken+`"}`), 401, "/v1/auth/refresh", "post", nil)
+}
+
+// Logout and refresh racing on the same session: whatever order they run in, after both no session
+// of the family is live, no refresh token works and no access token opens customer routes.
+func TestLogoutRacingRefreshLeavesNothingValid(t *testing.T) {
+	h := authSrv(t)
+	for i := range 40 {
+		email := fmt.Sprintf("race%d@example.com", i)
+		_, _ = testPool.Exec(context.Background(), "DELETE FROM otp_challenges") // stay under the per-client code limit
+		tk := login(t, h, email, "")
+		var wg sync.WaitGroup
+		var refreshed resp
+		var loggedOut resp
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			refreshed = call(t, h, "POST", "/v1/auth/refresh", `{"refreshToken":"`+tk.RefreshToken+`"}`)
+		}()
+		go func() {
+			defer wg.Done()
+			loggedOut = call(t, h, "POST", "/v1/auth/logout", "", "Authorization", "Bearer "+tk.AccessToken)
+		}()
+		wg.Wait()
+		if loggedOut.status != 204 && loggedOut.status != 401 {
+			t.Fatalf("logout %d %s", loggedOut.status, loggedOut.body)
+		}
+		var live int
+		if err := testPool.QueryRow(context.Background(), `SELECT count(*) FROM sessions s
+			JOIN customers c ON c.id = s.customer_id WHERE c.email = $1 AND s.revoked_at IS NULL`, email).Scan(&live); err != nil {
+			t.Fatal(err)
+		}
+		if loggedOut.status == 204 && live != 0 {
+			t.Fatalf("round %d: %d live sessions after logout (refresh answered %d)", i, live, refreshed.status)
+		}
+		if loggedOut.status == 204 && refreshed.status == 200 {
+			var tk2 tokens
+			_ = json.Unmarshal(refreshed.body, &tk2)
+			if r := call(t, h, "POST", "/v1/auth/refresh", `{"refreshToken":"`+tk2.RefreshToken+`"}`); r.status != 401 {
+				t.Fatalf("round %d: refresh token from the race still works: %d", i, r.status)
+			}
+			if r := call(t, h, "GET", "/v1/me", "", "Authorization", "Bearer "+tk2.AccessToken); r.status != 401 {
+				t.Fatalf("round %d: access token from the race still works: %d", i, r.status)
+			}
+		}
+		if r := call(t, h, "GET", "/v1/me", "", "Authorization", "Bearer "+tk.AccessToken); loggedOut.status == 204 && r.status != 401 {
+			t.Fatalf("round %d: access token still works after logout: %d", i, r.status)
+		}
+	}
+}
+
+// Parallel code requests for one address: exactly one passes the per-minute limit.
+func TestParallelCodeRequestsRespectLimit(t *testing.T) {
+	h := authSrv(t)
+	_, _ = testPool.Exec(context.Background(), "DELETE FROM otp_challenges")
+	var wg sync.WaitGroup
+	statuses := make([]int, 10)
+	for i := range statuses {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			statuses[i] = call(t, h, "POST", "/v1/auth/otp/request", `{"email":"burst@example.com"}`).status
+		}()
+	}
+	wg.Wait()
+	accepted := 0
+	for _, st := range statuses {
+		if st == 202 {
+			accepted++
+		} else if st != 429 {
+			t.Fatalf("status %d", st)
+		}
+	}
+	if accepted != 1 {
+		t.Fatalf("%d codes sent at once, want 1 (%v)", accepted, statuses)
+	}
 }

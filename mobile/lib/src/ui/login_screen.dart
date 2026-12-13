@@ -97,7 +97,7 @@ class _LoginScreenState extends State<LoginScreen> {
           padding: const EdgeInsets.all(Hw.s3),
           children: [
             const SizedBox(height: Hw.s3),
-            const Center(child: Wordmark(size: 40)),
+            const Center(child: Wordmark(height: 44)),
             const SizedBox(height: Hw.s5),
             if (ch == null) ...[
               Text(widget.reason ?? 'Войдите по почте', style: t.headlineSmall),
