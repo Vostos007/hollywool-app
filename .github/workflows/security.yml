@@ -41,6 +41,7 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: '3.13'
+          enable-cache: false # nothing to cache when the repo has no Python lock files
       - name: pip-audit on every uv.lock
         run: |
           locks=$(git ls-files '*uv.lock')
