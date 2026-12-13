@@ -20,6 +20,7 @@ import (
 	"github.com/Vostos007/hollywool-app/bff/internal/cart"
 	"github.com/Vostos007/hollywool-app/bff/internal/catalog"
 	"github.com/Vostos007/hollywool-app/bff/internal/config"
+	"github.com/Vostos007/hollywool-app/bff/internal/features"
 )
 
 var (
@@ -41,10 +42,19 @@ type Server struct {
 	carts *cart.Store
 	cache *cache.Cache
 	auth  *auth.Service // nil: sign-in not configured
+	flags catalog.Obj   // remote feature flags for /v1/config, fixed at start
 }
 
 func New(cfg config.Config, pool *pgxpool.Pool, c *cache.Cache) *Server {
-	return &Server{cfg: cfg, pool: pool, repo: catalog.NewRepository(pool), carts: cart.NewStore(pool), cache: c}
+	flags, bad := features.Parse(cfg.Features)
+	if len(bad) > 0 {
+		slog.Warn("HW_FEATURES: entries ignored", "entries", bad)
+	}
+	obj := make(catalog.Obj, 0, len(flags))
+	for _, f := range flags {
+		obj = append(obj, catalog.KV{K: f.Name, V: f.On})
+	}
+	return &Server{cfg: cfg, pool: pool, repo: catalog.NewRepository(pool), carts: cart.NewStore(pool), cache: c, flags: obj}
 }
 
 // Carts is the cart store (the auth service merges guest carts into it).
@@ -174,9 +184,7 @@ func (s *Server) config(w http.ResponseWriter, r *http.Request) {
 	b, _ := marshal(catalog.Obj{
 		{K: "minSupportedVersion", V: s.cfg.MinSupportedVersion},
 		{K: "latestVersion", V: s.cfg.LatestVersion},
-		{K: "features", V: catalog.Obj{
-			{K: "stockAlerts", V: false}, {K: "dyeLot", V: false}, {K: "knitAlongs", V: false}, {K: "checkout", V: false},
-		}},
+		{K: "features", V: s.flags},
 	})
 	writeJSON(w, http.StatusOK, b)
 }

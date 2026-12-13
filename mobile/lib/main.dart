@@ -10,6 +10,8 @@ import 'src/data/cart_controller.dart';
 import 'src/data/cart_repository.dart';
 import 'src/data/catalog_repository.dart';
 import 'src/data/demo_repository.dart';
+import 'src/remote/force_update_screen.dart';
+import 'src/remote/remote_config.dart';
 import 'src/ui/catalog_screen.dart';
 import 'src/ui/theme.dart';
 import 'src/update/update_banner.dart';
@@ -33,16 +35,26 @@ void main() {
       repository: repository,
       updater: Updater(),
       cart: CartController(carts, auth: auth),
+      remoteConfig: RemoteConfig(),
     ),
   );
 }
 
 class HollywoolApp extends StatefulWidget {
-  const HollywoolApp({super.key, required this.repository, required this.updater, required this.cart});
+  const HollywoolApp({
+    super.key,
+    required this.repository,
+    required this.updater,
+    required this.cart,
+    this.remoteConfig,
+  });
 
   final CatalogRepository repository;
   final Updater updater;
   final CartController cart;
+
+  /// Feature flags and the minimal supported version (GET /v1/config). Null: defaults, never forced.
+  final RemoteConfig? remoteConfig;
 
   @override
   State<HollywoolApp> createState() => _HollywoolAppState();
@@ -54,6 +66,7 @@ class _HollywoolAppState extends State<HollywoolApp> with WidgetsBindingObserver
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     unawaited(widget.updater.check());
+    unawaited(widget.remoteConfig?.refresh() ?? Future<void>.value());
     unawaited(widget.cart.auth?.restore() ?? Future<void>.value());
     unawaited(widget.cart.load());
   }
@@ -66,7 +79,10 @@ class _HollywoolAppState extends State<HollywoolApp> with WidgetsBindingObserver
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) unawaited(widget.updater.onResume());
+    if (state == AppLifecycleState.resumed) {
+      unawaited(widget.updater.onResume());
+      unawaited(widget.remoteConfig?.refresh() ?? Future<void>.value());
+    }
   }
 
   @override
@@ -75,11 +91,16 @@ class _HollywoolAppState extends State<HollywoolApp> with WidgetsBindingObserver
       title: 'Hollywool',
       debugShowCheckedModeBanner: false,
       theme: buildTheme(),
-      home: CatalogScreen(
-        repository: widget.repository,
-        banner: widget.updater.enabled ? UpdateBanner(updater: widget.updater) : null,
-        updater: widget.updater,
-        cart: widget.cart,
+      home: ListenableBuilder(
+        listenable: widget.remoteConfig ?? Listenable.merge(const []),
+        builder: (context, _) => widget.remoteConfig?.updateRequired ?? false
+            ? ForceUpdateScreen(updater: widget.updater)
+            : CatalogScreen(
+                repository: widget.repository,
+                banner: widget.updater.enabled ? UpdateBanner(updater: widget.updater) : null,
+                updater: widget.updater,
+                cart: widget.cart,
+              ),
       ),
     );
   }
