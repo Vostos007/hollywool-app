@@ -1,0 +1,17 @@
+.env*
+*.jks
+*.keystore
+*.p8
+*.p12
+*.pem
+*.key
+*.mobileprovision
+key.properties
+google-services.json
+GoogleService-Info.plist
+*.tfvars
+inventory/
+node_modules/
+build/
+.dart_tool/
+.DS_Store
