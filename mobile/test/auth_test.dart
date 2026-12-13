@@ -17,6 +17,7 @@ import 'helpers.dart';
 class FakeAuth implements AuthRepository {
   int refreshes = 0;
   bool failRefresh = false;
+  bool offline = false;
   String? lastCartId;
 
   AuthTokens _t(String tag, {Duration ttl = const Duration(minutes: 15)}) =>
@@ -37,6 +38,7 @@ class FakeAuth implements AuthRepository {
   Future<AuthTokens> refresh(String refreshToken) async {
     refreshes++;
     await Future<void>.delayed(const Duration(milliseconds: 5));
+    if (offline) throw Exception('no network');
     if (failRefresh) throw const AuthException('auth.session_invalid', 'Сессия истекла');
     return _t('${refreshes + 1}');
   }
@@ -79,6 +81,17 @@ void main() {
     final expired = AuthController(repo, store: store);
     await expired.restore();
     expect(expired.signedIn, isFalse);
+    expect(store.values.containsKey('auth.refresh'), isFalse);
+  });
+
+  test('sign-out works offline with an expired access token', () async {
+    final repo = FakeAuth();
+    final store = MemoryStore();
+    final auth = AuthController(repo, store: store);
+    await auth.verify(const OtpChallenge(id: 'c', resendAfter: Duration.zero, codeLength: 6), 'a@b.ru', '654321');
+    repo.offline = true; // the access token from verify is already expired, so logout must refresh first
+    await auth.logout();
+    expect(auth.signedIn, isFalse);
     expect(store.values.containsKey('auth.refresh'), isFalse);
   });
 

@@ -122,30 +122,40 @@ func (s *Service) RequestCode(ctx context.Context, rawEmail, clientIP string) (C
 	if err != nil {
 		return Challenge{}, err
 	}
-	var lastAgo *float64
-	var perEmail, perIP int
-	if err := s.pool.QueryRow(ctx, `
-		SELECT (SELECT extract(epoch FROM now() - max(created_at)) FROM otp_challenges WHERE email = $1),
-		       (SELECT count(*) FROM otp_challenges WHERE email = $1 AND created_at > now() - interval '1 hour'),
-		       (SELECT count(*) FROM otp_challenges WHERE client_ip = $2 AND created_at > now() - interval '1 hour')`,
-		email, clientIP).Scan(&lastAgo, &perEmail, &perIP); err != nil {
-		return Challenge{}, err
-	}
-	if lastAgo != nil && *lastAgo < ResendAfter.Seconds() {
-		wait := ResendAfter - time.Duration(*lastAgo*float64(time.Second))
-		return Challenge{}, &Error{Status: 429, Code: "auth.too_soon", Msg: "a code was sent less than a minute ago", RetryAfter: wait}
-	}
-	if perEmail >= MaxPerEmail || perIP >= MaxPerIP {
-		return Challenge{}, &Error{Status: 429, Code: "auth.too_many_codes", Msg: "too many codes, try again later", RetryAfter: time.Hour}
-	}
 	code, err := randomCode()
 	if err != nil {
 		return Challenge{}, err
 	}
 	id := cart.NewID()
-	if _, err := s.pool.Exec(ctx, `INSERT INTO otp_challenges (id, email, code_hash, client_ip, expires_at)
-		VALUES ($1::uuid, $2, $3, $4, now() + $5::interval)`,
-		id, email, s.codeHash(id, code), clientIP, fmt.Sprintf("%d seconds", int(CodeTTL.Seconds()))); err != nil {
+	// Limits are checked and the challenge inserted in one transaction holding locks on the address
+	// and the client (always in this order), so parallel requests cannot all pass the same counts.
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('otp-email:' || $1, 0)),
+			pg_advisory_xact_lock(hashtextextended('otp-ip:' || $2, 0))`, email, clientIP); err != nil {
+			return err
+		}
+		var lastAgo *float64
+		var perEmail, perIP int
+		if err := tx.QueryRow(ctx, `
+			SELECT (SELECT extract(epoch FROM clock_timestamp() - max(created_at)) FROM otp_challenges WHERE email = $1),
+			       (SELECT count(*) FROM otp_challenges WHERE email = $1 AND created_at > clock_timestamp() - interval '1 hour'),
+			       (SELECT count(*) FROM otp_challenges WHERE client_ip = $2 AND created_at > clock_timestamp() - interval '1 hour')`,
+			email, clientIP).Scan(&lastAgo, &perEmail, &perIP); err != nil {
+			return err
+		}
+		if lastAgo != nil && *lastAgo < ResendAfter.Seconds() {
+			wait := ResendAfter - time.Duration(max(*lastAgo, 0)*float64(time.Second))
+			return &Error{Status: 429, Code: "auth.too_soon", Msg: "a code was sent less than a minute ago", RetryAfter: wait}
+		}
+		if perEmail >= MaxPerEmail || perIP >= MaxPerIP {
+			return &Error{Status: 429, Code: "auth.too_many_codes", Msg: "too many codes, try again later", RetryAfter: time.Hour}
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO otp_challenges (id, email, code_hash, client_ip, created_at, expires_at)
+			VALUES ($1::uuid, $2, $3, $4, clock_timestamp(), clock_timestamp() + $5::interval)`,
+			id, email, s.codeHash(id, code), clientIP, fmt.Sprintf("%d seconds", int(CodeTTL.Seconds())))
+		return err
+	})
+	if err != nil {
 		return Challenge{}, err
 	}
 	if err := s.mailer.SendLoginCode(ctx, email, code, CodeTTL); err != nil {

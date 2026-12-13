@@ -328,3 +328,30 @@ func TestLogoutRacingRefreshLeavesNothingValid(t *testing.T) {
 		}
 	}
 }
+
+// Parallel code requests for one address: exactly one passes the per-minute limit.
+func TestParallelCodeRequestsRespectLimit(t *testing.T) {
+	h := authSrv(t)
+	_, _ = testPool.Exec(context.Background(), "DELETE FROM otp_challenges")
+	var wg sync.WaitGroup
+	statuses := make([]int, 10)
+	for i := range statuses {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			statuses[i] = call(t, h, "POST", "/v1/auth/otp/request", `{"email":"burst@example.com"}`).status
+		}()
+	}
+	wg.Wait()
+	accepted := 0
+	for _, st := range statuses {
+		if st == 202 {
+			accepted++
+		} else if st != 429 {
+			t.Fatalf("status %d", st)
+		}
+	}
+	if accepted != 1 {
+		t.Fatalf("%d codes sent at once, want 1 (%v)", accepted, statuses)
+	}
+}

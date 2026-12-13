@@ -115,16 +115,16 @@ class AuthController extends ChangeNotifier implements TokenSource {
     notifyListeners();
   }
 
+  /// Signs out on the phone in any case (offline, expired session); tells the server when it can.
   Future<void> logout() async {
-    final t = await accessToken();
-    if (t != null) {
-      try {
-        await _repo.logout(t);
-      } catch (_) {
-        // Signing out on the phone must work offline too.
-      }
+    try {
+      final t = await accessToken();
+      if (t != null) await _repo.logout(t);
+    } catch (_) {
+      // Offline or the server refused: the local session is forgotten anyway.
+    } finally {
+      await _forget();
+      notifyListeners();
     }
-    await _forget();
-    notifyListeners();
   }
 }
