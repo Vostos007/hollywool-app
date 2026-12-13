@@ -3,10 +3,11 @@ import 'package:flutter/foundation.dart';
 import '../models.dart';
 import 'auth_controller.dart';
 import 'cart_repository.dart';
+import 'checkout_repository.dart';
 
 /// App-wide cart state: the screens listen to it, the badge shows [Cart.itemCount].
 class CartController extends ChangeNotifier {
-  CartController(this._repo, {this.auth}) {
+  CartController(this._repo, {this.auth, this.checkout, this._checkoutOn}) {
     // Sign-in merges the guest cart on the server, sign-out shows the guest cart again.
     auth?.addListener(_onAuthChanged);
   }
@@ -16,6 +17,13 @@ class CartController extends ChangeNotifier {
   /// The session; null in builds or tests without sign-in.
   final AuthController? auth;
   bool _wasSignedIn = false;
+
+  /// Order placement and history; null in builds without it.
+  final CheckoutRepository? checkout;
+  final bool Function()? _checkoutOn;
+
+  /// Checkout is switched on remotely (flag "checkout"), so a broken flow can be hidden without a build.
+  bool get canCheckout => checkout != null && (_checkoutOn?.call() ?? true);
 
   void _onAuthChanged() {
     final now = auth!.signedIn;

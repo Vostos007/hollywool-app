@@ -169,7 +169,11 @@ class _CatalogScreenState extends State<CatalogScreen> {
                             labelStyle: t.labelSmall,
                           ),
                         ),
-                      if (widget.cart?.auth != null) AccountButton(auth: widget.cart!.auth!),
+                      if (widget.cart?.auth != null)
+                        AccountButton(
+                          auth: widget.cart!.auth!,
+                          orders: () => widget.cart!.canCheckout ? widget.cart!.checkout : null,
+                        ),
                       if (widget.cart != null) CartButton(cart: widget.cart!),
                       if (widget.updater != null)
                         IconButton(

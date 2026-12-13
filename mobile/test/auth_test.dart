@@ -175,6 +175,6 @@ void main() {
     expect(auth.signedIn, isTrue);
     expect(auth.email, 'knitter@example.com');
     expect(find.byType(CartScreen), findsOneWidget);
-    expect(find.textContaining('следующих сборок'), findsOneWidget);
+    expect(find.textContaining('скоро появится'), findsOneWidget);
   });
 }
