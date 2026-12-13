@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Vostos007/hollywool-app/bff/internal/bitrix"
@@ -222,7 +223,7 @@ func (s *Service) Verify(ctx context.Context, challengeID, code, guestCartID str
 	if err := s.carts.Merge(ctx, guestCartID, customerID); err != nil {
 		slog.Warn("guest cart not merged", "err", err) // login still succeeds
 	}
-	t, err := s.newSession(ctx, customerID, cart.NewID())
+	t, err := s.newSession(ctx, s.pool, customerID, cart.NewID())
 	if err != nil {
 		return Tokens{}, err
 	}
@@ -243,13 +244,18 @@ func refreshHash(token string) []byte {
 	return sum[:]
 }
 
-func (s *Service) newSession(ctx context.Context, customerID, family string) (Tokens, error) {
+// execer is a pool or a transaction.
+type execer interface {
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+}
+
+func (s *Service) newSession(ctx context.Context, q execer, customerID, family string) (Tokens, error) {
 	refresh, err := randomToken()
 	if err != nil {
 		return Tokens{}, err
 	}
 	sid := cart.NewID()
-	if _, err := s.pool.Exec(ctx, `INSERT INTO sessions (id, family, customer_id, refresh_hash, expires_at)
+	if _, err := q.Exec(ctx, `INSERT INTO sessions (id, family, customer_id, refresh_hash, expires_at)
 		VALUES ($1::uuid, $2::uuid, $3::uuid, $4, now() + $5::interval)`,
 		sid, family, customerID, refreshHash(refresh), fmt.Sprintf("%d seconds", int(RefreshTTL.Seconds()))); err != nil {
 		return Tokens{}, err
@@ -265,21 +271,40 @@ func (s *Service) newSession(ctx context.Context, customerID, family string) (To
 	return Tokens{Access: access, Refresh: refresh, ExpiresIn: AccessTTL, CustomerID: customerID}, nil
 }
 
+// lockFamily serializes every change of one session family (refresh, reuse revocation, logout)
+// until the transaction ends. Without it a logout could slip between a refresh's rotation and the
+// insert of its new session, and that new session would outlive the logout.
+func lockFamily(ctx context.Context, tx pgx.Tx, family string) error {
+	_, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended('session-family:' || $1, 0))", family)
+	return err
+}
+
 // Refresh rotates a refresh token. Presenting an already rotated token revokes the whole family:
-// someone else may hold a copy.
+// someone else may hold a copy. Rotation and the new session commit together under the family lock.
 func (s *Service) Refresh(ctx context.Context, token string) (Tokens, error) {
 	invalid := clientErr(401, "auth.session_invalid", "session expired, sign in again")
 	if token == "" || len(token) > 128 {
 		return Tokens{}, invalid
 	}
+	var family string
+	err := s.pool.QueryRow(ctx, "SELECT family::text FROM sessions WHERE refresh_hash = $1", refreshHash(token)).Scan(&family)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Tokens{}, invalid
+	}
+	if err != nil {
+		return Tokens{}, err
+	}
 	var out Tokens
 	reused := false // the revocation must commit, so the transaction ends normally
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		var sid, family, customer string
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := lockFamily(ctx, tx, family); err != nil {
+			return err
+		}
+		var sid, customer string
 		var rotated, revoked, expired bool
-		err := tx.QueryRow(ctx, `SELECT id::text, family::text, customer_id::text, rotated_at IS NOT NULL,
+		err := tx.QueryRow(ctx, `SELECT id::text, customer_id::text, rotated_at IS NOT NULL,
 			revoked_at IS NOT NULL, expires_at <= now() FROM sessions WHERE refresh_hash = $1 FOR UPDATE`,
-			refreshHash(token)).Scan(&sid, &family, &customer, &rotated, &revoked, &expired)
+			refreshHash(token)).Scan(&sid, &customer, &rotated, &revoked, &expired)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return invalid
 		}
@@ -300,8 +325,8 @@ func (s *Service) Refresh(ctx context.Context, token string) (Tokens, error) {
 		if _, err := tx.Exec(ctx, "UPDATE sessions SET rotated_at = now() WHERE id = $1::uuid", sid); err != nil {
 			return err
 		}
-		out.CustomerID, out.Access = customer, family // carried out of the transaction
-		return nil
+		out, err = s.newSession(ctx, tx, customer, family)
+		return err
 	})
 	if err != nil {
 		return Tokens{}, err
@@ -309,19 +334,49 @@ func (s *Service) Refresh(ctx context.Context, token string) (Tokens, error) {
 	if reused {
 		return Tokens{}, invalid
 	}
-	return s.newSession(ctx, out.CustomerID, out.Access)
+	return out, nil
 }
 
-// Logout revokes every token of the session family behind the access token.
+// Logout revokes every session of the family behind the access token, under the family lock, so a
+// refresh running at the same time either finishes before (and its new session is revoked here) or
+// runs after (and finds the family revoked).
 func (s *Service) Logout(ctx context.Context, c Claims) error {
-	_, err := s.pool.Exec(ctx, `UPDATE sessions SET revoked_at = now()
-		WHERE family = (SELECT family FROM sessions WHERE id = $1::uuid) AND revoked_at IS NULL`, c.SessionID)
-	return err
+	var family string
+	err := s.pool.QueryRow(ctx, "SELECT family::text FROM sessions WHERE id = $1::uuid", c.SessionID).Scan(&family)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := lockFamily(ctx, tx, family); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, "UPDATE sessions SET revoked_at = now() WHERE family = $1::uuid AND revoked_at IS NULL", family)
+		return err
+	})
 }
 
-// Authenticate checks an access token.
-func (s *Service) Authenticate(token string) (Claims, error) {
-	return parseJWT(s.secret, token, s.now())
+// Authenticate checks an access token: signature and expiry, then that its session is not revoked,
+// so a logout (or a detected token theft) stops access tokens at once, not after 15 minutes.
+// A rotated session stays usable until its access token expires: requests in flight during a
+// refresh must not fail.
+func (s *Service) Authenticate(ctx context.Context, token string) (Claims, error) {
+	c, err := parseJWT(s.secret, token, s.now())
+	if err != nil {
+		return Claims{}, err
+	}
+	var live bool
+	err = s.pool.QueryRow(ctx, "SELECT revoked_at IS NULL FROM sessions WHERE id = $1::uuid AND customer_id = $2::uuid",
+		c.SessionID, c.Subject).Scan(&live)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !live) {
+		return Claims{}, errBadToken
+	}
+	if err != nil {
+		return Claims{}, err
+	}
+	return c, nil
 }
 
 type Customer struct {

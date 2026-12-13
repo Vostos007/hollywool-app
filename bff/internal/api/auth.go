@@ -26,19 +26,37 @@ type session struct {
 	claims  *auth.Claims
 }
 
-// withSession parses "Authorization: Bearer" once per request. A bad token is not rejected here:
-// public routes (catalog) ignore it, routes that depend on the customer answer 401.
+// customerRoutes depend on who is signed in; only they look the session up in the database.
+// Public routes (catalog, config) ignore any token.
+var customerRoutes = []string{"/v1/cart", "/v1/me", "/v1/auth/logout", "/v1/checkout", "/v1/orders"}
+
+func needsCustomer(path string) bool {
+	for _, p := range customerRoutes {
+		if path == p || strings.HasPrefix(path, p+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+// withSession checks "Authorization: Bearer" on customer routes: signature, expiry and that the
+// session is not revoked. A bad token is remembered, and those routes answer 401.
 func (s *Server) withSession(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := r.Header.Get("Authorization")
-		if h == "" {
+		if h == "" || !needsCustomer(r.URL.Path) {
 			next.ServeHTTP(w, r)
 			return
 		}
 		st := session{present: true}
 		if token, ok := strings.CutPrefix(h, "Bearer "); ok && s.auth != nil {
-			if c, err := s.auth.Authenticate(strings.TrimSpace(token)); err == nil {
+			c, err := s.auth.Authenticate(r.Context(), strings.TrimSpace(token))
+			switch {
+			case err == nil:
 				st.claims = &c
+			case !auth.IsBadToken(err):
+				fail(w, r, err)
+				return
 			}
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), authKey, st)))

@@ -40,6 +40,9 @@ func signJWT(secret []byte, c Claims) (string, error) {
 
 var errBadToken = errors.New("invalid access token")
 
+// IsBadToken says the token itself is invalid (forged, expired, revoked), not that a lookup failed.
+func IsBadToken(err error) bool { return errors.Is(err, errBadToken) }
+
 func parseJWT(secret []byte, token string, now time.Time) (Claims, error) {
 	parts := strings.Split(token, ".")
 	if len(parts) != 3 || parts[0] != jwtHeader {
