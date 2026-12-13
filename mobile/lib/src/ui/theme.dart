@@ -1,3 +1,4 @@
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Design tokens of the new hollywool.ru design (template "hollywool", tokens.css), adapted to a phone.
@@ -28,7 +29,6 @@ abstract final class Hw {
   static const rCard = 8.0, rPanel = 12.0, rBlock = 16.0, rButton = 24.0;
 
   static const font = 'Manrope';
-  static const logoFont = 'MuseoModerno'; // Latin only: the wordmark, never Russian text
 
   /// Letter spacing of the site: 0.03em.
   static double track(double size) => size * 0.03;
@@ -206,22 +206,16 @@ ThemeData buildTheme() {
   );
 }
 
-/// The wordmark of the site: "hollywool" in MuseoModerno ExtraLight.
+/// The brand logo (assets/brand/hollywool-logo.svg, the same file as on the new site).
 class Wordmark extends StatelessWidget {
-  const Wordmark({super.key, this.size = 26});
+  const Wordmark({super.key, this.height = 30});
 
-  final double size;
+  final double height;
 
   @override
-  Widget build(BuildContext context) => Text(
-    'hollywool',
-    style: TextStyle(
-      fontFamily: Hw.logoFont,
-      fontWeight: FontWeight.w200,
-      fontSize: size,
-      height: 1,
-      color: Hw.graphite,
-      letterSpacing: Hw.track(size),
-    ),
+  Widget build(BuildContext context) => Semantics(
+    label: 'Hollywool',
+    image: true,
+    child: SvgPicture.asset('assets/brand/hollywool-logo.svg', height: height, excludeFromSemantics: true),
   );
 }

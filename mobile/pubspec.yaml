@@ -17,6 +17,7 @@ dependencies:
   crypto: ^3.0.8
   shared_preferences: ^2.5.6
   flutter_secure_storage: ^11.2.0
+  flutter_svg: ^2.6.0
 
 dev_dependencies:
   flutter_test:
@@ -27,6 +28,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/demo/
+    - assets/brand/
   # Fonts of the new hollywool.ru design (SIL OFL 1.1, licenses next to the files).
   # Static instances of the Google Fonts variable fonts, made with fontTools varLib.instancer.
   fonts:
@@ -42,7 +44,3 @@ flutter:
           weight: 700
         - asset: assets/fonts/Manrope-ExtraBold.ttf
           weight: 800
-    - family: MuseoModerno
-      fonts:
-        - asset: assets/fonts/MuseoModerno-ExtraLight.ttf
-          weight: 200
