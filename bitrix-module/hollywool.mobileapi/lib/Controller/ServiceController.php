@@ -49,7 +49,7 @@ abstract class ServiceController extends Controller
 
     protected function fail(string $code, string $message, int $httpStatus, array $details = []): ?array
     {
-        $this->getContext()->getResponse()->setStatus($httpStatus);
+        \Bitrix\Main\Context::getCurrent()->getResponse()->setStatus($httpStatus);
         $this->addError(new Error($message, $code, $details));
 
         return null;
