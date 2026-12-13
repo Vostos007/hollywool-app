@@ -12,8 +12,8 @@ from pathlib import Path
 from typing import Any
 
 import asyncpg
-import orjson
 
+from . import jsonutil
 from .db import create_pool, ensure_schema
 from .projection import build_row
 from .settings import get_settings
@@ -83,7 +83,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="Load a catalog fixture into the BFF read model")
     ap.add_argument("path", type=Path)
     args = ap.parse_args()
-    return asyncio.run(_main(orjson.loads(args.path.read_bytes()), str(args.path)))
+    return asyncio.run(_main(jsonutil.loads(args.path.read_bytes()), str(args.path)))
 
 
 if __name__ == "__main__":

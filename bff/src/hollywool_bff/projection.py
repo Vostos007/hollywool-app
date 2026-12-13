@@ -11,8 +11,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-import orjson
-
+from . import jsonutil
 from .search_text import normalize
 
 STOCK_ORDER = {"in_stock": 0, "low": 1, "preorder": 2, "out_of_stock": 3}
@@ -88,7 +87,7 @@ def build_row(item: dict[str, Any]) -> ProductRow:
     words += [p["value"] for p in product.get("properties", [])]
     search_text = normalize(" ".join(words))
 
-    doc_bytes = orjson.dumps(product, option=orjson.OPT_SORT_KEYS)
+    doc_bytes = jsonutil.dumps(product, sort_keys=True)
     version = hashlib.sha256(doc_bytes).hexdigest()[:16]
 
     return ProductRow(

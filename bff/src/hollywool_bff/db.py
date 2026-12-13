@@ -6,13 +6,12 @@ from importlib import resources
 from typing import Any
 
 import asyncpg
-import orjson
+
+from . import jsonutil
 
 
 async def _init_connection(conn: asyncpg.Connection[Any]) -> None:
-    await conn.set_type_codec(
-        "jsonb", encoder=lambda v: orjson.dumps(v).decode(), decoder=orjson.loads, schema="pg_catalog"
-    )
+    await conn.set_type_codec("jsonb", encoder=jsonutil.dumps_str, decoder=jsonutil.loads, schema="pg_catalog")
 
 
 async def create_pool(dsn: str, min_size: int = 1, max_size: int = 10) -> asyncpg.Pool[Any]:

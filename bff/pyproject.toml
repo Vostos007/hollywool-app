@@ -10,7 +10,6 @@ dependencies = [
     "asyncpg>=0.30",
     "valkey>=6.1",
     "pydantic-settings>=2.11",
-    "orjson>=3.11",
 ]
 
 [dependency-groups]
