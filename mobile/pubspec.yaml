@@ -1,0 +1,27 @@
+name: hollywool
+description: "Hollywool — магазин пряжи"
+publish_to: 'none'
+
+# Version name comes from here; the build number is set by CI (--build-number = workflow run number),
+# so every test build is newer than the previous one and the in-app updater can compare them.
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.14.3
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.1.0
+  http: ^1.6.0
+  crypto: ^3.0.8
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/demo/
