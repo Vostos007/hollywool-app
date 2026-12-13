@@ -23,7 +23,8 @@ Use `--dart-define` and variables from GitHub Environments (`staging`, `release`
 ## CI rules
 - Trigger on `pull_request`, never `pull_request_target`.
 - Minimal `permissions`, actions pinned by full commit SHA, `concurrency` with cancel-in-progress.
-- Signing and release only on tag `v*` through the `release` Environment.
+- Store signing and release only on tag `v*` through the `release` Environment.
+- Exception: the test channel. On `main`, the `test-channel` job signs the `direct` test APK with the test key from the `test-distribution` Environment and publishes it to the `test-channel` GitHub Release (ADR 0004). The test key never signs store builds.
 - Heavy suites (iOS e2e, load) run nightly or by PR label.
 - Tests run in GitHub-hosted cloud CI. Every new test suite gets a workflow job.
 - e2e and load tests only against a stand started inside CI. Never against production hollywool.ru.

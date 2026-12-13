@@ -1,0 +1,1716 @@
+openapi: 3.1.0
+info:
+  title: Hollywool Mobile API (BFF)
+  version: 0.1.0-draft
+  description: |
+    Draft contract between the Flutter app and the backend-for-frontend (BFF).
+    Status: sketch for review (ADR 0003, "Предложено"). Breaking changes are allowed until v1 is released.
+
+    Principles:
+    - Catalog, search and content are served from the BFF read model only. They never call the shop engine synchronously.
+    - Checkout quote and order creation go through the shop engine (hybrid checkout), so prices, discounts,
+      bonus points and delivery are always calculated by the same rules as on the website.
+    - Money is an integer in minor units (kopecks) plus ISO 4217 currency.
+    - Errors use RFC 9457 `application/problem+json`.
+    - Write operations that create money-related side effects require an `Idempotency-Key` header.
+  license:
+    name: Proprietary, all rights reserved
+    identifier: LicenseRef-Proprietary
+servers:
+  - url: http://localhost:8080
+    description: Local development stand (CI or developer machine). Real hosts live in the private repo.
+security:
+  - bearerAuth: []
+tags:
+  - name: config
+    description: Remote config, feature flags, minimal supported app version
+  - name: catalog
+    description: Sections, product lists with facets, product cards with variants
+  - name: search
+    description: Full-text search and suggestions
+  - name: auth
+    description: One-time code login and token refresh
+  - name: me
+    description: Profile and bonus points
+  - name: cart
+    description: Cart kept in the BFF
+  - name: favorites
+    description: Favorites at variant precision
+  - name: stock-alerts
+    description: Back-in-stock notifications per variant
+  - name: checkout
+    description: Quote and order creation through the shop engine
+  - name: orders
+    description: Order history and status
+  - name: devices
+    description: Push tokens (FCM, APNs, RuStore)
+
+paths:
+  /v1/config:
+    get:
+      tags: [config]
+      operationId: getConfig
+      summary: Remote config and feature flags
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Platform'
+        - $ref: '#/components/parameters/AppVersion'
+      responses:
+        '200':
+          description: Config for this platform and app version
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AppConfig'
+        default:
+          $ref: '#/components/responses/Problem'
+
+  /v1/home:
+    get:
+      tags: [catalog]
+      operationId: getHome
+      summary: Home screen as an ordered list of server-driven blocks
+      security: []
+      responses:
+        '200':
+          description: Home blocks
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HomeFeed'
+        default:
+          $ref: '#/components/responses/Problem'
+
+  /v1/catalog/sections:
+    get:
+      tags: [catalog]
+      operationId: listSections
+      summary: Catalog section tree
+      security: []
+      responses:
+        '200':
+          description: Section tree
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Section'
+        default:
+          $ref: '#/components/responses/Problem'
+
+  /v1/catalog/products:
+    get:
+      tags: [catalog]
+      operationId: listProducts
+      summary: Product list with facets
+      description: |
+        Filters are passed as `filter[<facetCode>]=value1,value2`.
+        Range facets use `filter[<facetCode>]=min..max`.
+      security: []
+      parameters:
+        - name: section
+          in: query
+          description: Section slug
+          schema:
+            type: string
+        - name: filter
+          in: query
+          style: deepObject
+          explode: true
+          description: Facet filters, for example `filter[brand]=drops,lang&filter[thickness]=medium`
+          schema:
+            type: object
+            additionalProperties:
+              type: string
+        - name: inStock
+          in: query
+          description: Only products with at least one variant in stock
+          schema:
+            type: boolean
+            default: false
+        - $ref: '#/components/parameters/Sort'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Page of product tiles with facets for the current filter
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductPage'
+        default:
+          $ref: '#/components/responses/Problem'
+
+  /v1/catalog/products/{productId}:
+    get:
+      tags: [catalog]
+      operationId: getProduct
+      summary: Product card with all variants (colors, put-ups)
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/ProductId'
+      responses:
+        '200':
+          description: Product card
+          headers:
+            ETag:
+              description: Projection version of this product
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Product'
+        '404':
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+
+  /v1/catalog/variants:
+    get:
+      tags: [catalog]
+      operationId: getVariants
+      summary: Fresh price and stock for a batch of variants
+      description: Used by cart, favorites and stock alerts to refresh price and stock without loading full cards.
+      security: []
+      parameters:
+        - name: ids
+          in: query
+          required: true
+          style: form
+          explode: false
+          schema:
+            type: array
+            maxItems: 200
+            items:
+              type: string
+      responses:
+        '200':
+          description: Variants in the requested order, unknown ids are skipped
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Variant'
+        default:
+          $ref: '#/components/responses/Problem'
+
+  /v1/search:
+    get:
+      tags: [search]
+      operationId: search
+      summary: Full-text search with typo tolerance and keyboard layout fix
+      security: []
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+        - name: filter
+          in: query
+          style: deepObject
+          explode: true
+          schema:
+            type: object
+            additionalProperties:
+              type: string
+        - $ref: '#/components/parameters/Sort'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Search results with facets
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductPage'
+        default:
+          $ref: '#/components/responses/Problem'
+
+  /v1/search/suggest:
+    get:
+      tags: [search]
+      operationId: suggest
+      summary: Suggestions while typing (products, brands, sections, color names and numbers)
+      security: []
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 100
+      responses:
+        '200':
+          description: Suggestions
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    maxItems: 20
+                    items:
+                      $ref: '#/components/schemas/Suggestion'
+        default:
+          $ref: '#/components/responses/Problem'
+
+  /v1/auth/otp/request:
+    post:
+      tags: [auth]
+      operationId: requestOtp
+      summary: Send a one-time login code by email
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OtpRequest'
+      responses:
+        '202':
+          description: Code sent
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OtpChallenge'
+        '429':
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+
+  /v1/auth/otp/verify:
+    post:
+      tags: [auth]
+      operationId: verifyOtp
+      summary: Exchange a code for tokens; links or creates the shop customer account
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OtpVerify'
+      responses:
+        '200':
+          description: Tokens issued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenPair'
+        '401':
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+
+  /v1/auth/sber-id:
+    post:
+      tags: [auth]
+      operationId: loginWithSberId
+      summary: Exchange a Sber ID authorization code (PKCE) for tokens; links or creates the shop customer account
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [authorizationCode, codeVerifier, redirectUri]
+              properties:
+                authorizationCode:
+                  type: string
+                codeVerifier:
+                  type: string
+                redirectUri:
+                  type: string
+                cartId:
+                  type: string
+                  format: uuid
+                  description: Guest cart to merge after login
+      responses:
+        '200':
+          description: Tokens issued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenPair'
+        '401':
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+
+  /v1/auth/refresh:
+    post:
+      tags: [auth]
+      operationId: refreshTokens
+      summary: Rotate the refresh token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refreshToken]
+              properties:
+                refreshToken:
+                  type: string
+      responses:
+        '200':
+          description: New token pair
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenPair'
+        '401':
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+
+  /v1/auth/logout:
+    post:
+      tags: [auth]
+      operationId: logout
+      summary: Revoke the current refresh token and push token
+      responses:
+        '204':
+          description: Logged out
+        default:
+          $ref: '#/components/responses/Problem'
+
+  /v1/me:
+    get:
+      tags: [me]
+      operationId: getMe
+      summary: Current customer profile
+      responses:
+        '200':
+          description: Profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Customer'
+        '401':
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+
+  /v1/me/bonus:
+    get:
+      tags: [me]
+      operationId: getBonus
+      summary: Bonus points balance and history
+      responses:
+        '200':
+          description: Bonus account
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BonusAccount'
+        '401':
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+
+  /v1/cart:
+    get:
+      tags: [cart]
+      operationId: getCart
+      summary: Current cart (guest carts are identified by the X-Cart-Id header)
+      security:
+        - bearerAuth: []
+        - {}
+      parameters:
+        - $ref: '#/components/parameters/CartId'
+      responses:
+        '200':
+          description: Cart with estimated totals (final totals come from the checkout quote)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Cart'
+        default:
+          $ref: '#/components/responses/Problem'
+
+  /v1/cart/items:
+    post:
+      tags: [cart]
+      operationId: addCartItems
+      summary: Add one or many variants at once (for example a whole palette)
+      security:
+        - bearerAuth: []
+        - {}
+      parameters:
+        - $ref: '#/components/parameters/CartId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items]
+              properties:
+                items:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  items:
+                    $ref: '#/components/schemas/CartItemInput'
+      responses:
+        '200':
+          description: Updated cart
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Cart'
+        default:
+          $ref: '#/components/responses/Problem'
+
+  /v1/cart/items/{variantId}:
+    patch:
+      tags: [cart]
+      operationId: updateCartItem
+      summary: Change quantity or services of one cart line
+      security:
+        - bearerAuth: []
+        - {}
+      parameters:
+        - $ref: '#/components/parameters/CartId'
+        - $ref: '#/components/parameters/VariantId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CartItemPatch'
+      responses:
+        '200':
+          description: Updated cart
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Cart'
+        default:
+          $ref: '#/components/responses/Problem'
+    delete:
+      tags: [cart]
+      operationId: removeCartItem
+      summary: Remove a cart line
+      security:
+        - bearerAuth: []
+        - {}
+      parameters:
+        - $ref: '#/components/parameters/CartId'
+        - $ref: '#/components/parameters/VariantId'
+      responses:
+        '200':
+          description: Updated cart
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Cart'
+        default:
+          $ref: '#/components/responses/Problem'
+
+  /v1/favorites:
+    get:
+      tags: [favorites]
+      operationId: listFavorites
+      summary: Favorite variants
+      responses:
+        '200':
+          description: Favorites
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Variant'
+        default:
+          $ref: '#/components/responses/Problem'
+
+  /v1/favorites/{variantId}:
+    put:
+      tags: [favorites]
+      operationId: addFavorite
+      summary: Add a variant to favorites (idempotent)
+      parameters:
+        - $ref: '#/components/parameters/VariantId'
+      responses:
+        '204':
+          description: Added
+        default:
+          $ref: '#/components/responses/Problem'
+    delete:
+      tags: [favorites]
+      operationId: removeFavorite
+      summary: Remove a variant from favorites
+      parameters:
+        - $ref: '#/components/parameters/VariantId'
+      responses:
+        '204':
+          description: Removed
+        default:
+          $ref: '#/components/responses/Problem'
+
+  /v1/stock-alerts:
+    get:
+      tags: [stock-alerts]
+      operationId: listStockAlerts
+      summary: Active back-in-stock subscriptions
+      responses:
+        '200':
+          description: Subscriptions
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/StockAlert'
+        default:
+          $ref: '#/components/responses/Problem'
+
+  /v1/stock-alerts/{variantId}:
+    put:
+      tags: [stock-alerts]
+      operationId: subscribeStockAlert
+      summary: Notify me when this exact variant (color, put-up) is back
+      parameters:
+        - $ref: '#/components/parameters/VariantId'
+      responses:
+        '200':
+          description: Subscribed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StockAlert'
+        default:
+          $ref: '#/components/responses/Problem'
+    delete:
+      tags: [stock-alerts]
+      operationId: unsubscribeStockAlert
+      summary: Cancel the subscription
+      parameters:
+        - $ref: '#/components/parameters/VariantId'
+      responses:
+        '204':
+          description: Cancelled
+        default:
+          $ref: '#/components/responses/Problem'
+
+  /v1/checkout/quote:
+    post:
+      tags: [checkout]
+      operationId: quoteCheckout
+      summary: Authoritative totals, discounts, bonus points, gifts and delivery options from the shop engine
+      description: |
+        The BFF sends the cart to the shop engine and normalizes the answer. Results are cached for a short time
+        by hash of (customer group, cart lines, coupon, bonus usage, location).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QuoteRequest'
+      responses:
+        '200':
+          description: Quote
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Quote'
+        '409':
+          description: Some lines are no longer available; the problem body lists them
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+
+  /v1/delivery/pickup-points:
+    get:
+      tags: [checkout]
+      operationId: listPickupPoints
+      summary: Pickup points of a delivery service near a location
+      parameters:
+        - name: service
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/DeliveryServiceCode'
+        - name: lat
+          in: query
+          required: true
+          schema:
+            type: number
+        - name: lon
+          in: query
+          required: true
+          schema:
+            type: number
+        - name: radiusKm
+          in: query
+          schema:
+            type: number
+            default: 5
+            maximum: 50
+      responses:
+        '200':
+          description: Pickup points
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/PickupPoint'
+        default:
+          $ref: '#/components/responses/Problem'
+
+  /v1/orders:
+    post:
+      tags: [orders]
+      operationId: createOrder
+      summary: Create the order in the shop engine from a quote
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateOrderRequest'
+      responses:
+        '201':
+          description: Order created; the client follows `paymentAction` if present
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderCreated'
+        '409':
+          description: Quote is stale or lines changed; request a new quote
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+    get:
+      tags: [orders]
+      operationId: listOrders
+      summary: Order history
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Orders, newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/OrderSummary'
+                  nextCursor:
+                    type: [string, 'null']
+        default:
+          $ref: '#/components/responses/Problem'
+
+  /v1/orders/{orderId}:
+    get:
+      tags: [orders]
+      operationId: getOrder
+      summary: Order details with status timeline and tracking
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Order
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '404':
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+
+  /v1/devices:
+    put:
+      tags: [devices]
+      operationId: registerDevice
+      summary: Register or refresh a push token for this install
+      security:
+        - bearerAuth: []
+        - {}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeviceRegistration'
+      responses:
+        '204':
+          description: Registered
+        default:
+          $ref: '#/components/responses/Problem'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    Platform:
+      name: platform
+      in: query
+      required: true
+      schema:
+        type: string
+        enum: [ios, android]
+    AppVersion:
+      name: appVersion
+      in: query
+      required: true
+      schema:
+        type: string
+        pattern: '^\d+\.\d+\.\d+$'
+    ProductId:
+      name: productId
+      in: path
+      required: true
+      schema:
+        type: string
+    VariantId:
+      name: variantId
+      in: path
+      required: true
+      schema:
+        type: string
+    CartId:
+      name: X-Cart-Id
+      in: header
+      required: false
+      description: Guest cart id issued by the BFF; merged into the customer cart after login
+      schema:
+        type: string
+        format: uuid
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Client-generated UUID; repeating a request with the same key returns the first result
+      schema:
+        type: string
+        format: uuid
+    Sort:
+      name: sort
+      in: query
+      schema:
+        type: string
+        enum: [popular, new, price_asc, price_desc, price_per_100g_asc, name]
+        default: popular
+    Cursor:
+      name: cursor
+      in: query
+      schema:
+        type: string
+    Limit:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 60
+        default: 24
+
+  responses:
+    Problem:
+      description: Error (RFC 9457)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+
+  schemas:
+    Problem:
+      type: object
+      required: [type, title, status]
+      properties:
+        type:
+          type: string
+          format: uri-reference
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        code:
+          type: string
+          description: Stable machine-readable error code, for example `cart.variant_unavailable`
+        unavailableVariantIds:
+          type: array
+          items:
+            type: string
+
+    Money:
+      type: object
+      required: [amountMinor, currency]
+      properties:
+        amountMinor:
+          type: integer
+          description: Amount in minor units (kopecks)
+        currency:
+          type: string
+          default: RUB
+          pattern: '^[A-Z]{3}$'
+
+    AppConfig:
+      type: object
+      required: [minSupportedVersion, features]
+      properties:
+        minSupportedVersion:
+          type: string
+        latestVersion:
+          type: string
+        features:
+          type: object
+          description: Feature flags, for example `stockAlerts`, `dyeLot`, `knitAlongs`
+          additionalProperties:
+            type: boolean
+        supportContacts:
+          type: object
+          properties:
+            telegram:
+              type: string
+            phone:
+              type: string
+
+    HomeFeed:
+      type: object
+      required: [blocks]
+      properties:
+        blocks:
+          type: array
+          items:
+            $ref: '#/components/schemas/HomeBlock'
+
+    HomeBlock:
+      type: object
+      required: [id, kind]
+      properties:
+        id:
+          type: string
+        kind:
+          type: string
+          enum: [banner_carousel, product_rail, brand_rail, section_grid, knit_along, story_rail]
+        title:
+          type: string
+        deeplink:
+          type: string
+          description: App route, for example `hollywool://catalog/pryazha?filter[brand]=drops`
+        items:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+
+    Section:
+      type: object
+      required: [id, slug, name]
+      properties:
+        id:
+          type: string
+        slug:
+          type: string
+        name:
+          type: string
+        imageUrl:
+          type: [string, 'null']
+          format: uri
+        productCount:
+          type: integer
+        children:
+          type: array
+          items:
+            $ref: '#/components/schemas/Section'
+
+    Facet:
+      type: object
+      required: [code, name, kind]
+      properties:
+        code:
+          type: string
+          description: For example brand, composition, thickness, season, needleSize, colorFamily, yarnType, country
+        name:
+          type: string
+        kind:
+          type: string
+          enum: [list, range, color]
+        values:
+          type: array
+          items:
+            type: object
+            required: [value, label, count]
+            properties:
+              value:
+                type: string
+              label:
+                type: string
+              count:
+                type: integer
+              hex:
+                type: string
+                description: Only for kind=color
+        min:
+          type: number
+        max:
+          type: number
+
+    ProductTile:
+      type: object
+      required: [id, slug, name, price, inStock]
+      properties:
+        id:
+          type: string
+        slug:
+          type: string
+        name:
+          type: string
+        brand:
+          type: string
+        imageUrl:
+          type: string
+          format: uri
+        price:
+          $ref: '#/components/schemas/PriceInfo'
+        inStock:
+          type: boolean
+        badges:
+          type: array
+          items:
+            type: string
+            enum: [new, sale, last_skein, free_pattern, double_bonus]
+        shortFacts:
+          type: object
+          description: Composition, weight and length of one skein, needle size
+          additionalProperties:
+            type: string
+        swatches:
+          type: array
+          maxItems: 6
+          description: First swatches for the tile (available first)
+          items:
+            $ref: '#/components/schemas/ColorSwatch'
+        variantCount:
+          type: integer
+
+    ProductPage:
+      type: object
+      required: [items, facets]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProductTile'
+        facets:
+          type: array
+          items:
+            $ref: '#/components/schemas/Facet'
+        total:
+          type: integer
+        nextCursor:
+          type: [string, 'null']
+
+    Product:
+      type: object
+      required: [id, slug, name, variants, options]
+      properties:
+        id:
+          type: string
+        slug:
+          type: string
+        name:
+          type: string
+        brand:
+          type: string
+        section:
+          type: string
+        descriptionHtml:
+          type: string
+          description: Sanitized HTML subset rendered natively
+        careHtml:
+          type: string
+        videoUrls:
+          type: array
+          items:
+            type: string
+            format: uri
+        rating:
+          type: object
+          properties:
+            average:
+              type: number
+            count:
+              type: integer
+        properties:
+          type: array
+          items:
+            type: object
+            required: [name, value]
+            properties:
+              name:
+                type: string
+              value:
+                type: string
+        options:
+          type: array
+          description: Variant-forming properties, for example color and put-up
+          items:
+            $ref: '#/components/schemas/ProductOption'
+        variants:
+          type: array
+          items:
+            $ref: '#/components/schemas/Variant'
+        relatedProductIds:
+          type: array
+          items:
+            type: string
+        patternIds:
+          type: array
+          description: Patterns (descriptions) that use this yarn
+          items:
+            type: string
+
+    ProductOption:
+      type: object
+      required: [code, name, values]
+      properties:
+        code:
+          type: string
+          enum: [color, putup, size, length]
+        name:
+          type: string
+        values:
+          type: array
+          items:
+            type: object
+            required: [value, label]
+            properties:
+              value:
+                type: string
+              label:
+                type: string
+              swatch:
+                $ref: '#/components/schemas/ColorSwatch'
+
+    ColorSwatch:
+      type: object
+      required: [label]
+      properties:
+        label:
+          type: string
+          description: Color name as on the label, for example "01 Молочный"
+        number:
+          type: string
+          description: Manufacturer color number
+        hex:
+          type: array
+          description: One or more colors; several colors draw a melange or gradient swatch
+          items:
+            type: string
+            pattern: '^#[0-9A-Fa-f]{6}$'
+        imageUrl:
+          type: string
+          format: uri
+        colorFamily:
+          type: string
+          description: Coarse family for the color filter, for example red, blue, neutral
+
+    PriceInfo:
+      type: object
+      required: [current]
+      properties:
+        current:
+          $ref: '#/components/schemas/Money'
+        old:
+          $ref: '#/components/schemas/Money'
+        from:
+          type: boolean
+          description: True when variants have different prices and `current` is the minimum
+        per100g:
+          $ref: '#/components/schemas/Money'
+        per100m:
+          $ref: '#/components/schemas/Money'
+        unitLabel:
+          type: string
+          description: For example "за моток"
+
+    StockInfo:
+      type: object
+      required: [level]
+      properties:
+        level:
+          type: string
+          enum: [in_stock, low, out_of_stock, preorder]
+        quantity:
+          type: [integer, 'null']
+          description: Shown only when the level is low (business rule, configurable)
+        restockDate:
+          type: [string, 'null']
+          format: date
+        maxOrderQuantity:
+          type: integer
+
+    Variant:
+      type: object
+      required: [id, productId, price, stock]
+      properties:
+        id:
+          type: string
+        productId:
+          type: string
+        sku:
+          type: string
+        name:
+          type: string
+        optionValues:
+          type: object
+          additionalProperties:
+            type: string
+        swatch:
+          $ref: '#/components/schemas/ColorSwatch'
+        weightG:
+          type: number
+        lengthM:
+          type: number
+        price:
+          $ref: '#/components/schemas/PriceInfo'
+        stock:
+          $ref: '#/components/schemas/StockInfo'
+        dyeLot:
+          type: [string, 'null']
+          description: Dye lot of the stock currently shipped (only when the dyeLot feature is on)
+        images:
+          type: array
+          items:
+            type: string
+            format: uri
+        barcode:
+          type: string
+        bonusRate:
+          type: number
+          description: Share of the price returned as bonus points, for example 0.05 or 0.10
+        discontinued:
+          type: boolean
+
+    Suggestion:
+      type: object
+      required: [kind, label]
+      properties:
+        kind:
+          type: string
+          enum: [product, brand, section, color, query]
+        label:
+          type: string
+        deeplink:
+          type: string
+        imageUrl:
+          type: string
+          format: uri
+
+    OtpRequest:
+      type: object
+      required: [channel, destination]
+      properties:
+        channel:
+          type: string
+          enum: [email]
+        destination:
+          type: string
+          description: Email address
+          maxLength: 254
+
+    OtpChallenge:
+      type: object
+      required: [challengeId, deliveredVia, resendAfterSec, codeLength]
+      properties:
+        challengeId:
+          type: string
+        deliveredVia:
+          type: string
+          enum: [email]
+        resendAfterSec:
+          type: integer
+        codeLength:
+          type: integer
+
+    OtpVerify:
+      type: object
+      required: [challengeId, code]
+      properties:
+        challengeId:
+          type: string
+        code:
+          type: string
+          maxLength: 8
+        cartId:
+          type: string
+          format: uuid
+          description: Guest cart to merge after login
+
+    TokenPair:
+      type: object
+      required: [accessToken, refreshToken, expiresInSec]
+      properties:
+        accessToken:
+          type: string
+        refreshToken:
+          type: string
+        expiresInSec:
+          type: integer
+        isNewCustomer:
+          type: boolean
+
+    Customer:
+      type: object
+      required: [id]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        phone:
+          type: string
+        email:
+          type: string
+        marketingConsent:
+          type: boolean
+
+    BonusAccount:
+      type: object
+      required: [balance]
+      properties:
+        balance:
+          type: integer
+          description: Points; 1 point = 1 rouble
+        maxSpendShare:
+          type: number
+          description: Share of the order that can be paid with points, for example 0.3
+        history:
+          type: array
+          items:
+            type: object
+            required: [at, delta, reason]
+            properties:
+              at:
+                type: string
+                format: date-time
+              delta:
+                type: integer
+              reason:
+                type: string
+
+    CartItemInput:
+      type: object
+      required: [variantId, quantity]
+      properties:
+        variantId:
+          type: string
+        quantity:
+          type: integer
+          minimum: 1
+          maximum: 999
+        services:
+          type: array
+          items:
+            type: string
+            enum: [hank_winding]
+
+    CartItemPatch:
+      type: object
+      properties:
+        quantity:
+          type: integer
+          minimum: 1
+          maximum: 999
+        services:
+          type: array
+          items:
+            type: string
+            enum: [hank_winding]
+
+    CartLine:
+      type: object
+      required: [variant, quantity, lineEstimate]
+      properties:
+        variant:
+          $ref: '#/components/schemas/Variant'
+        quantity:
+          type: integer
+        services:
+          type: array
+          items:
+            type: string
+        lineEstimate:
+          $ref: '#/components/schemas/Money'
+        problem:
+          type: [string, 'null']
+          enum: [out_of_stock, not_enough_stock, price_changed, discontinued, null]
+
+    Cart:
+      type: object
+      required: [id, lines, estimate]
+      properties:
+        id:
+          type: string
+        lines:
+          type: array
+          items:
+            $ref: '#/components/schemas/CartLine'
+        estimate:
+          $ref: '#/components/schemas/Money'
+        estimateNote:
+          type: string
+          description: Reminder that the final total, discounts and gifts are confirmed at checkout
+
+    QuoteRequest:
+      type: object
+      required: [cartId, location]
+      properties:
+        cartId:
+          type: string
+        coupon:
+          type: string
+          maxLength: 64
+        bonusToSpend:
+          type: integer
+          minimum: 0
+        location:
+          type: object
+          required: [cityName]
+          properties:
+            cityName:
+              type: string
+            locationCode:
+              type: string
+            postalCode:
+              type: string
+        gifts:
+          type: array
+          description: Chosen gift items, for example free patterns
+          items:
+            type: string
+
+    DeliveryServiceCode:
+      type: string
+      enum: [store_pickup, cdek_pickup, cdek_courier, cdek_locker, yandex_pickup, yandex_courier, russian_post, boxberry_pickup]
+
+    DeliveryOption:
+      type: object
+      required: [id, service, name, price]
+      properties:
+        id:
+          type: string
+        service:
+          $ref: '#/components/schemas/DeliveryServiceCode'
+        name:
+          type: string
+        price:
+          $ref: '#/components/schemas/Money'
+        daysMin:
+          type: integer
+        daysMax:
+          type: integer
+        needsPickupPoint:
+          type: boolean
+        freeFrom:
+          $ref: '#/components/schemas/Money'
+
+    PaymentOption:
+      type: object
+      required: [id, kind, name]
+      properties:
+        id:
+          type: string
+        kind:
+          type: string
+          enum: [card_online, sbp, installments, bnpl, on_receipt, cash_on_delivery]
+        name:
+          type: string
+        restrictions:
+          type: string
+          description: Human-readable reason when bonus points or free delivery do not combine with this option
+
+    Quote:
+      type: object
+      required: [quoteId, lines, itemsTotal, total, deliveryOptions, paymentOptions, expiresAt]
+      properties:
+        quoteId:
+          type: string
+        lines:
+          type: array
+          items:
+            type: object
+            required: [variantId, quantity, price, total]
+            properties:
+              variantId:
+                type: string
+              quantity:
+                type: integer
+              price:
+                $ref: '#/components/schemas/Money'
+              total:
+                $ref: '#/components/schemas/Money'
+              discountName:
+                type: string
+        gifts:
+          type: object
+          properties:
+            allowedCount:
+              type: integer
+            options:
+              type: array
+              items:
+                $ref: '#/components/schemas/ProductTile'
+        itemsTotal:
+          $ref: '#/components/schemas/Money'
+        discountTotal:
+          $ref: '#/components/schemas/Money'
+        bonus:
+          type: object
+          properties:
+            available:
+              type: integer
+            maxSpend:
+              type: integer
+            spend:
+              type: integer
+            willEarn:
+              type: integer
+        deliveryOptions:
+          type: array
+          items:
+            $ref: '#/components/schemas/DeliveryOption'
+        paymentOptions:
+          type: array
+          items:
+            $ref: '#/components/schemas/PaymentOption'
+        total:
+          $ref: '#/components/schemas/Money'
+        expiresAt:
+          type: string
+          format: date-time
+
+    PickupPoint:
+      type: object
+      required: [id, service, name, address, lat, lon]
+      properties:
+        id:
+          type: string
+        service:
+          $ref: '#/components/schemas/DeliveryServiceCode'
+        name:
+          type: string
+        address:
+          type: string
+        lat:
+          type: number
+        lon:
+          type: number
+        workHours:
+          type: string
+
+    CreateOrderRequest:
+      type: object
+      required: [quoteId, deliveryOptionId, paymentOptionId, recipient]
+      properties:
+        quoteId:
+          type: string
+        deliveryOptionId:
+          type: string
+        pickupPointId:
+          type: string
+        address:
+          type: object
+          properties:
+            line:
+              type: string
+            apartment:
+              type: string
+            postalCode:
+              type: string
+        paymentOptionId:
+          type: string
+        recipient:
+          type: object
+          required: [name, phone]
+          properties:
+            name:
+              type: string
+            phone:
+              type: string
+            email:
+              type: string
+        comment:
+          type: string
+          maxLength: 1000
+
+    PaymentAction:
+      type: object
+      required: [kind]
+      properties:
+        kind:
+          type: string
+          enum: [open_url, none]
+        url:
+          type: string
+          format: uri
+          description: Payment page of the provider, opened in an in-app browser tab
+        returnDeeplink:
+          type: string
+
+    OrderCreated:
+      type: object
+      required: [order]
+      properties:
+        order:
+          $ref: '#/components/schemas/Order'
+        paymentAction:
+          $ref: '#/components/schemas/PaymentAction'
+
+    OrderStatus:
+      type: string
+      enum: [created, awaiting_payment, paid, processing, shipped, ready_for_pickup, delivered, cancelled]
+
+    OrderSummary:
+      type: object
+      required: [id, number, createdAt, status, total]
+      properties:
+        id:
+          type: string
+        number:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        status:
+          $ref: '#/components/schemas/OrderStatus'
+        total:
+          $ref: '#/components/schemas/Money'
+        itemCount:
+          type: integer
+
+    Order:
+      allOf:
+        - $ref: '#/components/schemas/OrderSummary'
+        - type: object
+          properties:
+            lines:
+              type: array
+              items:
+                type: object
+                required: [variantId, name, quantity, total]
+                properties:
+                  variantId:
+                    type: string
+                  name:
+                    type: string
+                  quantity:
+                    type: integer
+                  total:
+                    $ref: '#/components/schemas/Money'
+                  dyeLot:
+                    type: [string, 'null']
+            delivery:
+              type: object
+              properties:
+                service:
+                  $ref: '#/components/schemas/DeliveryServiceCode'
+                trackingUrl:
+                  type: [string, 'null']
+                  format: uri
+            timeline:
+              type: array
+              items:
+                type: object
+                required: [status, at]
+                properties:
+                  status:
+                    $ref: '#/components/schemas/OrderStatus'
+                  at:
+                    type: string
+                    format: date-time
+            paymentAction:
+              $ref: '#/components/schemas/PaymentAction'
+
+    StockAlert:
+      type: object
+      required: [variantId, createdAt]
+      properties:
+        variantId:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        variant:
+          $ref: '#/components/schemas/Variant'
+
+    DeviceRegistration:
+      type: object
+      required: [installId, platform, provider, token]
+      properties:
+        installId:
+          type: string
+          format: uuid
+        platform:
+          type: string
+          enum: [ios, android]
+        provider:
+          type: string
+          enum: [apns, fcm, rustore, hms]
+        token:
+          type: string
+        appVersion:
+          type: string
+        notificationsEnabled:
+          type: boolean

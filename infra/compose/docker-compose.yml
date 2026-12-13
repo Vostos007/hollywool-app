@@ -1,0 +1,53 @@
+# Local / CI stand: BFF + PostgreSQL + Valkey with the synthetic catalog.
+# No real values here. Production values live in the private repo.
+#
+#   docker compose -f infra/compose/docker-compose.yml up --build
+#   docker compose -f infra/compose/docker-compose.yml run --rm seed
+#   open http://localhost:8080/docs
+name: hollywool-dev
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: hw
+      POSTGRES_PASSWORD: hw  # local stand only
+      POSTGRES_DB: hw
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hw"]
+      interval: 2s
+      retries: 30
+    ports: ["127.0.0.1:5432:5432"]
+
+  valkey:
+    image: valkey/valkey:8-alpine
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 2s
+      retries: 30
+    ports: ["127.0.0.1:6379:6379"]
+
+  bff:
+    build:
+      context: ../..
+      dockerfile: bff/Dockerfile
+    environment:
+      HW_DATABASE_URL: postgresql://hw:hw@postgres:5432/hw
+      HW_VALKEY_URL: valkey://valkey:6379/0
+    depends_on:
+      postgres: {condition: service_healthy}
+      valkey: {condition: service_healthy}
+    ports: ["127.0.0.1:8080:8080"]
+
+  seed:
+    profiles: [tools]
+    build:
+      context: ../..
+      dockerfile: bff/Dockerfile
+    environment:
+      HW_DATABASE_URL: postgresql://hw:hw@postgres:5432/hw
+    volumes:
+      - ../../tools/fixtures:/fixtures:ro
+    entrypoint: ["sh", "-c", "python /fixtures/generate_catalog.py --size full -o /tmp/catalog.json && python -m hollywool_bff.seed /tmp/catalog.json"]
+    depends_on:
+      postgres: {condition: service_healthy}

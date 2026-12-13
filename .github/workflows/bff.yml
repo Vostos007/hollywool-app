@@ -1,0 +1,117 @@
+name: bff
+
+on:
+  pull_request:
+    paths:
+      - 'bff/**'
+      - 'tools/fixtures/**'
+      - 'contracts/**'
+      - 'infra/compose/**'
+      - 'mobile/assets/demo/**'
+      - '.github/workflows/bff.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'bff/**'
+      - 'tools/fixtures/**'
+      - 'contracts/**'
+  workflow_call:
+    inputs:
+      catalog-size:
+        type: string
+        default: demo
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bff-${{ github.ref }}-${{ inputs.catalog-size || 'demo' }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: bff
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: '3.13'
+      - run: uv sync --frozen
+      - name: ruff
+        run: uv run ruff check . && uv run ruff format --check .
+      - name: mypy
+        run: uv run mypy
+
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: hw
+          POSTGRES_PASSWORD: hw # throwaway CI database
+          POSTGRES_DB: hw
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U hw" --health-interval 2s --health-timeout 2s --health-retries 30
+      valkey:
+        image: valkey/valkey:8-alpine
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "valkey-cli ping" --health-interval 2s --health-timeout 2s --health-retries 30
+    env:
+      HW_DATABASE_URL: postgresql://hw:hw@localhost:5432/hw
+      HW_VALKEY_URL: valkey://localhost:6379/0
+      HW_TEST_CATALOG_SIZE: ${{ inputs.catalog-size || 'demo' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: '3.13'
+      - run: uv sync --frozen
+      - name: unit + contract tests
+        run: uv run pytest -q
+
+  fixtures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - name: demo catalog in the app is up to date with the generator
+        working-directory: .
+        run: |
+          python tools/fixtures/generate_catalog.py --size demo -o /tmp/catalog.json
+          diff -q /tmp/catalog.json mobile/assets/demo/catalog.json || {
+            echo "::error::mobile/assets/demo/catalog.json is stale. Run: python tools/fixtures/generate_catalog.py --size demo -o mobile/assets/demo/catalog.json"
+            exit 1
+          }
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: build image
+        working-directory: .
+        run: docker build -f bff/Dockerfile -t hollywool-bff:ci .
+      - name: smoke-run the stand from infra/compose
+        working-directory: .
+        run: |
+          docker compose -f infra/compose/docker-compose.yml up -d --build --wait bff
+          docker compose -f infra/compose/docker-compose.yml run --rm seed
+          curl -fsS http://127.0.0.1:8080/healthz
+          curl -fsS "http://127.0.0.1:8080/v1/catalog/products?limit=1" | python3 -c "import json,sys; d=json.load(sys.stdin); assert d['total'] > 200, d['total']"
+          curl -fsS "http://127.0.0.1:8080/v1/search?q=northwind" | python3 -c "import json,sys; assert json.load(sys.stdin)['total'] > 0"
+      - name: logs on failure
+        if: failure()
+        working-directory: .
+        run: docker compose -f infra/compose/docker-compose.yml logs --no-color

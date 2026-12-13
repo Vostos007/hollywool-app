@@ -16,6 +16,8 @@ Mobile app for hollywool.ru: Flutter client, backend-for-frontend, API contracts
 | `infra/` | Infrastructure templates, no values |
 | `tools/fixtures/` | Synthetic test data |
 
+Install the test build: download `hollywool-test.apk` from the [test-channel release](../../releases/tag/test-channel) once; after that the app updates itself.
+
 Rules for contributors and agents: [AGENTS.md](AGENTS.md).
 
 ## License
