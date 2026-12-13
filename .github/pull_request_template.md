@@ -15,7 +15,7 @@
 
 - [ ] New behaviour has tests; a fixed bug has a test that failed before the fix
 - [ ] API change: contract (`contracts/`) updated in the same PR, old app versions keep working
-- [ ] Risky feature is behind a remote flag (`/v1/app-config`) so it can be switched off without a build
+- [ ] Risky feature is behind a remote flag in `GET /v1/config` so it can be switched off without a build
 - [ ] No secrets, server addresses or customer data (see AGENTS.md)
 - [ ] "What's new" line for the owner (Russian, plain words) below
 
