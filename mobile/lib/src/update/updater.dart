@@ -63,32 +63,61 @@ class Updater extends ChangeNotifier {
   String? _apkPath;
   bool _busy = false;
 
+  /// For the "check for updates" button: a manual check is in progress.
+  bool checking = false;
+
+  /// When the manifest was last read successfully (null: never in this session).
+  DateTime? lastChecked;
+
+  /// The last check could not reach the manifest (offline, host blocked).
+  bool lastCheckFailed = false;
+
+  /// True when the last successful check found nothing newer than this build.
+  bool get upToDate => lastChecked != null && stage == UpdateStage.idle && available == null;
+
   void _set(UpdateStage s) {
     stage = s;
     notifyListeners();
   }
 
   /// Safe to call often (app start, app resume): errors are swallowed, the app keeps working.
-  Future<void> check() async {
+  /// [manual] is the "check for updates" button: it shows progress and the result.
+  Future<void> check({bool manual = false}) async {
     if (!enabled || _busy || stage == UpdateStage.downloading) return;
     _busy = true;
+    if (manual) {
+      checking = true;
+      notifyListeners();
+    }
     try {
       final res = await _client
           .get(
-            Uri.parse(manifestUrl).replace(queryParameters: {'t': '${DateTime.now().millisecondsSinceEpoch ~/ 60000}'}),
+            Uri.parse(manifestUrl).replace(
+              // Manual checks bypass caches completely; automatic ones reuse a URL for a minute.
+              queryParameters: {
+                't': manual
+                    ? '${DateTime.now().millisecondsSinceEpoch}'
+                    : '${DateTime.now().millisecondsSinceEpoch ~/ 60000}',
+              },
+            ),
           )
           .timeout(const Duration(seconds: 10));
-      if (res.statusCode != 200) return;
+      if (res.statusCode != 200) throw HttpException('manifest: HTTP ${res.statusCode}');
       final m = UpdateManifest.fromJson(jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>);
+      lastChecked = DateTime.now();
+      lastCheckFailed = false;
       if (m.build > currentBuild && (available == null || m.build > available!.build)) {
         available = m;
         _apkPath = null;
-        _set(UpdateStage.available);
+        stage = UpdateStage.available;
       }
     } catch (_) {
       // Offline or the manifest host is unreachable: try again on the next resume.
+      lastCheckFailed = true;
     } finally {
       _busy = false;
+      checking = false;
+      notifyListeners();
     }
   }
 

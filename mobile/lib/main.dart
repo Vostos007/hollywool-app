@@ -56,6 +56,7 @@ class _HollywoolAppState extends State<HollywoolApp> with WidgetsBindingObserver
       home: CatalogScreen(
         repository: widget.repository,
         banner: widget.updater.enabled ? UpdateBanner(updater: widget.updater) : null,
+        updater: widget.updater,
       ),
     );
   }

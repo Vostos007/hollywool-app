@@ -3,7 +3,7 @@ updates:
   - package-ecosystem: github-actions
     directory: /
     schedule: {interval: weekly}
-  - package-ecosystem: uv
+  - package-ecosystem: gomod
     directory: /bff
     schedule: {interval: weekly}
   - package-ecosystem: pub

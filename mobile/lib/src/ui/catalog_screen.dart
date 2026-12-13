@@ -5,17 +5,22 @@ import 'package:material_ui/material_ui.dart';
 import '../config.dart';
 import '../data/catalog_repository.dart';
 import '../models.dart';
+import '../update/updater.dart';
+import 'about_screen.dart';
 import 'filters_sheet.dart';
 import 'product_screen.dart';
 import 'product_tile.dart';
 
 class CatalogScreen extends StatefulWidget {
-  const CatalogScreen({super.key, required this.repository, this.banner});
+  const CatalogScreen({super.key, required this.repository, this.banner, this.updater});
 
   final CatalogRepository repository;
 
   /// Optional widget above the list (the update banner).
   final Widget? banner;
+
+  /// Opens "О приложении" (version and "check for updates") from the header.
+  final Updater? updater;
 
   @override
   State<CatalogScreen> createState() => _CatalogScreenState();
@@ -155,6 +160,15 @@ class _CatalogScreenState extends State<CatalogScreen> {
                             visualDensity: VisualDensity.compact,
                             labelStyle: t.labelSmall,
                           ),
+                        ),
+                      if (widget.updater != null)
+                        IconButton(
+                          key: const Key('about'),
+                          tooltip: 'О приложении и обновления',
+                          icon: const Icon(Icons.info_outline),
+                          onPressed: () =>
+                              Navigator.of(context)
+                                  .push(MaterialPageRoute<void>(builder: (_) => AboutScreen(updater: widget.updater!))),
                         ),
                     ],
                   ),
