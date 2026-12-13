@@ -48,3 +48,5 @@ Production search moves to the shop's OpenSearch (ADR 0003); the API shape stays
 ## Settings
 
 Environment variables with prefix `HW_` (see `internal/config`). Real values live in the private repo.
+
+Feature flags (kill switches) for `GET /v1/config`: `HW_FEATURES="checkout=on,dyeLot=off"` (see `internal/features`). A risky feature ships with its flag off and is switched on or off by changing this variable and restarting the BFF, without an app build. `HW_MIN_SUPPORTED_VERSION` makes older apps show the "please update" screen.

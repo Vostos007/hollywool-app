@@ -17,7 +17,9 @@ type Config struct {
 	CacheTTLList        time.Duration
 	MinSupportedVersion string
 	LatestVersion       string
-	DBMaxConns          int32
+	// Features overrides remote feature flags, e.g. "checkout=on,dyeLot=off" (see package features).
+	Features   string
+	DBMaxConns int32
 
 	// Sign-in. Empty AuthSecret or shop module settings: /v1/auth/* answers 503.
 	AuthSecret      string
@@ -37,6 +39,7 @@ func FromEnv() Config {
 		CacheTTLList:        time.Duration(envInt("HW_CACHE_TTL_LIST", 30)) * time.Second,
 		MinSupportedVersion: env("HW_MIN_SUPPORTED_VERSION", "0.1.0"),
 		LatestVersion:       env("HW_LATEST_VERSION", "0.1.0"),
+		Features:            os.Getenv("HW_FEATURES"),
 		DBMaxConns:          int32(min(max(envInt("HW_DB_POOL_MAX", 20), 1), 1000)), //nolint:gosec // clamped to 1..1000
 		AuthSecret:          os.Getenv("HW_AUTH_SECRET"),
 		BitrixURL:           os.Getenv("HW_BITRIX_URL"),
