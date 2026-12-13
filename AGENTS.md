@@ -20,7 +20,7 @@ Environment values, deploy and legacy site code live in the private repo `hollyw
 ## Pull requests
 - One concern per PR, small diffs. Split big work into a chain of PRs, each green on its own.
 - Fill in `.github/pull_request_template.md`: how it was verified (commands and results), definition of done, a plain Russian "what's new" line for the owner.
-- CI is the merge gate: PRs to `main` are merged by agents once all required checks are green and review comments are resolved.
+- CI is the merge gate: PRs to `main` are merged by agents once all required checks are green and review comments are resolved. The required check `all-checks` (workflow `ci-gate.yml`) waits for every other check on the PR and fails if any failed, so path-filtered workflows are covered.
 - A mistake repeated twice becomes a rule in this file.
 
 ## Configuration
