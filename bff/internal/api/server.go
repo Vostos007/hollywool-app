@@ -19,6 +19,7 @@ import (
 	"github.com/Vostos007/hollywool-app/bff/internal/cache"
 	"github.com/Vostos007/hollywool-app/bff/internal/cart"
 	"github.com/Vostos007/hollywool-app/bff/internal/catalog"
+	"github.com/Vostos007/hollywool-app/bff/internal/checkout"
 	"github.com/Vostos007/hollywool-app/bff/internal/config"
 	"github.com/Vostos007/hollywool-app/bff/internal/features"
 )
@@ -36,13 +37,14 @@ const (
 )
 
 type Server struct {
-	cfg   config.Config
-	pool  *pgxpool.Pool
-	repo  *catalog.Repository
-	carts *cart.Store
-	cache *cache.Cache
-	auth  *auth.Service // nil: sign-in not configured
-	flags catalog.Obj   // remote feature flags for /v1/config, fixed at start
+	cfg      config.Config
+	pool     *pgxpool.Pool
+	repo     *catalog.Repository
+	carts    *cart.Store
+	cache    *cache.Cache
+	auth     *auth.Service     // nil: sign-in not configured
+	checkout *checkout.Service // nil: checkout not configured
+	flags    catalog.Obj       // remote feature flags for /v1/config, fixed at start
 }
 
 func New(cfg config.Config, pool *pgxpool.Pool, c *cache.Cache) *Server {
@@ -59,6 +61,12 @@ func New(cfg config.Config, pool *pgxpool.Pool, c *cache.Cache) *Server {
 
 // Carts is the cart store (the auth service merges guest carts into it).
 func (s *Server) Carts() *cart.Store { return s.carts }
+
+// WithCheckout turns on checkout and order history (needs sign-in too).
+func (s *Server) WithCheckout(c *checkout.Service) *Server {
+	s.checkout = c
+	return s
+}
 
 // WithAuth turns on sign-in and customer carts.
 func (s *Server) WithAuth(a *auth.Service) *Server {
@@ -87,6 +95,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/auth/refresh", s.refreshTokens)
 	mux.HandleFunc("POST /v1/auth/logout", s.logout)
 	mux.HandleFunc("GET /v1/me", s.me)
+	mux.HandleFunc("POST /v1/checkout/quote", s.quoteCheckout)
+	mux.HandleFunc("POST /v1/orders", s.createOrder)
+	mux.HandleFunc("GET /v1/orders", s.listOrders)
+	mux.HandleFunc("GET /v1/orders/{orderId}", s.getOrder)
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		writeProblem(w, http.StatusNotFound, "Not Found", "", "")
 	})

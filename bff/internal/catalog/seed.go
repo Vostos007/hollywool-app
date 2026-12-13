@@ -87,8 +87,12 @@ func LoadCatalog(ctx context.Context, pool *pgxpool.Pool, c map[string]any) (int
 						label = &l
 					}
 				}
-				b.Queue(`INSERT INTO variants (id, product_id, position, color_number, color_label, doc)
-					VALUES ($1, $2, $3, $4, $5, $6::jsonb)`, str(v["id"]), r.ID, pos, number, label, string(vdoc))
+				var shopID *int64
+				if n, ok := r.ShopIDs[str(v["id"])]; ok {
+					shopID = &n
+				}
+				b.Queue(`INSERT INTO variants (id, product_id, position, color_number, color_label, doc, shop_product_id)
+					VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)`, str(v["id"]), r.ID, pos, number, label, string(vdoc), shopID)
 			}
 		}
 		return tx.SendBatch(ctx, b).Close()
