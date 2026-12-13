@@ -127,41 +127,69 @@ func NewID() string {
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
 }
 
+// Owner says whose cart: a signed-in customer (UserID) or a guest (CartID from X-Cart-Id).
+type Owner struct {
+	CartID string
+	UserID string
+}
+
 type Store struct{ pool *pgxpool.Pool }
 
 func NewStore(pool *pgxpool.Pool) *Store { return &Store{pool: pool} }
 
-// existing returns the id if such a cart exists, else "".
-func existing(ctx context.Context, q pgx.Tx, id string) (string, error) {
-	if !ValidID(id) {
+// find returns the id of the owner's cart, or "" when there is none. Locks it inside a transaction.
+func find(ctx context.Context, q pgx.Tx, o Owner) (string, error) {
+	var found string
+	var err error
+	switch {
+	case o.UserID != "":
+		err = q.QueryRow(ctx, "SELECT id::text FROM carts WHERE user_id = $1 FOR UPDATE", o.UserID).Scan(&found)
+	case ValidID(o.CartID):
+		err = q.QueryRow(ctx, "SELECT id::text FROM carts WHERE id = $1::uuid AND user_id IS NULL FOR UPDATE", o.CartID).
+			Scan(&found)
+	default:
 		return "", nil
 	}
-	var found string
-	err := q.QueryRow(ctx, "SELECT id::text FROM carts WHERE id = $1::uuid FOR UPDATE", id).Scan(&found)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
 	}
 	return found, err
 }
 
-// Get returns the cart; an unknown or empty id gives an empty cart with a fresh id (not stored yet).
-func (s *Store) Get(ctx context.Context, id string) (catalog.Obj, error) {
-	if ValidID(id) {
-		var found string
-		err := s.pool.QueryRow(ctx, "SELECT id::text FROM carts WHERE id = $1::uuid", id).Scan(&found)
-		if err == nil {
-			return s.view(ctx, s.pool, found)
-		}
-		if !errors.Is(err, pgx.ErrNoRows) {
-			return nil, err
-		}
+func findOrCreate(ctx context.Context, tx pgx.Tx, o Owner) (string, error) {
+	id, err := find(ctx, tx, o)
+	if err != nil || id != "" {
+		return id, err
 	}
-	return emptyView(NewID()), nil
+	id = NewID()
+	var user any
+	if o.UserID != "" {
+		user = o.UserID
+	}
+	_, err = tx.Exec(ctx, "INSERT INTO carts (id, user_id) VALUES ($1::uuid, $2)", id, user)
+	return id, err
+}
+
+// Get returns the cart; without one, an empty cart with a fresh id (not stored yet).
+func (s *Store) Get(ctx context.Context, o Owner) (catalog.Obj, error) {
+	var id string
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var err error
+		id, err = find(ctx, tx, o)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	if id == "" {
+		return emptyView(NewID()), nil
+	}
+	return s.view(ctx, s.pool, id)
 }
 
 // Add adds quantities (summed with lines already in the cart, capped at MaxQuantity).
 // A missing or unknown cart id creates a new cart; the caller must keep the returned id.
-func (s *Store) Add(ctx context.Context, id string, items []Item) (catalog.Obj, error) {
+func (s *Store) Add(ctx context.Context, o Owner, items []Item) (catalog.Obj, error) {
 	ids := make([]string, 0, len(items))
 	for _, it := range items {
 		ids = append(ids, it.VariantID)
@@ -177,34 +205,15 @@ func (s *Store) Add(ctx context.Context, id string, items []Item) (catalog.Obj, 
 	}
 	var cartID string
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if cartID, err = existing(ctx, tx, id); err != nil {
+		if cartID, err = findOrCreate(ctx, tx, o); err != nil {
 			return err
-		}
-		if cartID == "" {
-			cartID = NewID()
-			if _, err := tx.Exec(ctx, "INSERT INTO carts (id) VALUES ($1::uuid)", cartID); err != nil {
-				return err
-			}
 		}
 		for _, it := range items {
-			if _, err := tx.Exec(ctx, `
-				INSERT INTO cart_lines (cart_id, variant_id, quantity, services) VALUES ($1::uuid, $2, $3, $4)
-				ON CONFLICT (cart_id, variant_id) DO UPDATE
-				SET quantity = least(cart_lines.quantity + excluded.quantity, $5),
-				    services = CASE WHEN cardinality(excluded.services) > 0 THEN excluded.services ELSE cart_lines.services END`,
-				cartID, it.VariantID, it.Quantity, normServices(it.Services), MaxQuantity); err != nil {
+			if err := addLine(ctx, tx, cartID, it); err != nil {
 				return err
 			}
 		}
-		var n int
-		if err := tx.QueryRow(ctx, "SELECT count(*) FROM cart_lines WHERE cart_id = $1::uuid", cartID).Scan(&n); err != nil {
-			return err
-		}
-		if n > MaxLines {
-			return clientErr(409, "cart.too_many_lines", "a cart holds at most %d different items", MaxLines)
-		}
-		_, err := tx.Exec(ctx, "UPDATE carts SET updated_at = now() WHERE id = $1::uuid", cartID)
-		return err
+		return checkAndTouch(ctx, tx, cartID)
 	})
 	if err != nil {
 		return nil, err
@@ -212,43 +221,112 @@ func (s *Store) Add(ctx context.Context, id string, items []Item) (catalog.Obj, 
 	return s.view(ctx, s.pool, cartID)
 }
 
-// Update changes quantity or services of one line.
-func (s *Store) Update(ctx context.Context, id, variantID string, p Patch) (catalog.Obj, error) {
-	if !ValidID(id) {
-		return nil, clientErr(404, "cart.not_found", "cart not found")
+func addLine(ctx context.Context, tx pgx.Tx, cartID string, it Item) error {
+	_, err := tx.Exec(ctx, `
+		INSERT INTO cart_lines (cart_id, variant_id, quantity, services) VALUES ($1::uuid, $2, $3, $4)
+		ON CONFLICT (cart_id, variant_id) DO UPDATE
+		SET quantity = least(cart_lines.quantity + excluded.quantity, $5),
+		    services = CASE WHEN cardinality(excluded.services) > 0 THEN excluded.services ELSE cart_lines.services END`,
+		cartID, it.VariantID, it.Quantity, normServices(it.Services), MaxQuantity)
+	return err
+}
+
+func checkAndTouch(ctx context.Context, tx pgx.Tx, cartID string) error {
+	var n int
+	if err := tx.QueryRow(ctx, "SELECT count(*) FROM cart_lines WHERE cart_id = $1::uuid", cartID).Scan(&n); err != nil {
+		return err
 	}
+	if n > MaxLines {
+		return clientErr(409, "cart.too_many_lines", "a cart holds at most %d different items", MaxLines)
+	}
+	_, err := tx.Exec(ctx, "UPDATE carts SET updated_at = now() WHERE id = $1::uuid", cartID)
+	return err
+}
+
+// Update changes quantity or services of one line.
+func (s *Store) Update(ctx context.Context, o Owner, variantID string, p Patch) (catalog.Obj, error) {
 	var services []string
 	if p.Services != nil {
 		services = normServices(*p.Services)
 	}
-	tag, err := s.pool.Exec(ctx, `
-		UPDATE cart_lines SET quantity = coalesce($3, quantity), services = coalesce($4, services)
-		WHERE cart_id = $1::uuid AND variant_id = $2`, id, variantID, p.Quantity, services)
+	var cartID string
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var err error
+		if cartID, err = find(ctx, tx, o); err != nil {
+			return err
+		}
+		if cartID == "" {
+			return clientErr(404, "cart.not_found", "cart not found")
+		}
+		tag, err := tx.Exec(ctx, `
+			UPDATE cart_lines SET quantity = coalesce($3, quantity), services = coalesce($4, services)
+			WHERE cart_id = $1::uuid AND variant_id = $2`, cartID, variantID, p.Quantity, services)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return clientErr(404, "cart.line_not_found", "no such item in the cart")
+		}
+		return checkAndTouch(ctx, tx, cartID)
+	})
 	if err != nil {
 		return nil, err
 	}
-	if tag.RowsAffected() == 0 {
-		return nil, clientErr(404, "cart.line_not_found", "no such item in the cart")
-	}
-	return s.touchAndView(ctx, id)
+	return s.view(ctx, s.pool, cartID)
 }
 
 // Remove deletes one line. Removing a line that is not there is not an error.
-func (s *Store) Remove(ctx context.Context, id, variantID string) (catalog.Obj, error) {
-	if !ValidID(id) {
-		return emptyView(NewID()), nil
-	}
-	if _, err := s.pool.Exec(ctx, "DELETE FROM cart_lines WHERE cart_id = $1::uuid AND variant_id = $2", id, variantID); err != nil {
+func (s *Store) Remove(ctx context.Context, o Owner, variantID string) (catalog.Obj, error) {
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		cartID, err := find(ctx, tx, o)
+		if err != nil || cartID == "" {
+			return err
+		}
+		_, err = tx.Exec(ctx, "DELETE FROM cart_lines WHERE cart_id = $1::uuid AND variant_id = $2", cartID, variantID)
+		return err
+	})
+	if err != nil {
 		return nil, err
 	}
-	return s.Get(ctx, id)
+	return s.Get(ctx, o)
 }
 
-func (s *Store) touchAndView(ctx context.Context, id string) (catalog.Obj, error) {
-	if _, err := s.pool.Exec(ctx, "UPDATE carts SET updated_at = now() WHERE id = $1::uuid", id); err != nil {
-		return nil, err
+// Merge moves a guest cart into the customer's cart after login (quantities are summed).
+// An unknown guest id is ignored: login never fails because of a cart.
+func (s *Store) Merge(ctx context.Context, guestID, userID string) error {
+	if !ValidID(guestID) || userID == "" {
+		return nil
 	}
-	return s.view(ctx, s.pool, id)
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		guest, err := find(ctx, tx, Owner{CartID: guestID})
+		if err != nil || guest == "" {
+			return err
+		}
+		target, err := find(ctx, tx, Owner{UserID: userID})
+		if err != nil {
+			return err
+		}
+		if target == "" { // no customer cart yet: the guest cart simply becomes it
+			_, err = tx.Exec(ctx, "UPDATE carts SET user_id = $2, updated_at = now() WHERE id = $1::uuid", guest, userID)
+			return err
+		}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO cart_lines (cart_id, variant_id, quantity, services, added_at)
+			SELECT $2::uuid, variant_id, quantity, services, added_at FROM cart_lines WHERE cart_id = $1::uuid
+			ON CONFLICT (cart_id, variant_id) DO UPDATE
+			SET quantity = least(cart_lines.quantity + excluded.quantity, $3)`, guest, target, MaxQuantity); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "DELETE FROM carts WHERE id = $1::uuid", guest); err != nil {
+			return err
+		}
+		// Over the line limit after a merge: keep the newest lines of the customer's cart.
+		_, err = tx.Exec(ctx, `
+			DELETE FROM cart_lines WHERE cart_id = $1::uuid AND variant_id IN (
+				SELECT variant_id FROM cart_lines WHERE cart_id = $1::uuid ORDER BY added_at DESC OFFSET $2)`,
+			target, MaxLines)
+		return err
+	})
 }
 
 func (s *Store) knownVariants(ctx context.Context, ids []string) (map[string]bool, error) {

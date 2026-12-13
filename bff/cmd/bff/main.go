@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"github.com/Vostos007/hollywool-app/bff/internal/api"
+	"github.com/Vostos007/hollywool-app/bff/internal/auth"
+	"github.com/Vostos007/hollywool-app/bff/internal/bitrix"
 	"github.com/Vostos007/hollywool-app/bff/internal/cache"
 	"github.com/Vostos007/hollywool-app/bff/internal/catalog"
 	"github.com/Vostos007/hollywool-app/bff/internal/config"
@@ -65,9 +67,24 @@ func serve(cfg config.Config) error {
 	c := cache.New(cfg.ValkeyURL)
 	defer c.Close()
 
+	app := api.New(cfg, pool, c)
+	if cfg.AuthConfigured() {
+		shop, err := bitrix.New(cfg.BitrixURL, cfg.BitrixKeyID, cfg.BitrixKeySecret)
+		if err != nil {
+			return err
+		}
+		svc, err := auth.New(pool, cfg.AuthSecret, shop, shop, app.Carts())
+		if err != nil {
+			return err
+		}
+		app.WithAuth(svc)
+	} else {
+		slog.Warn("sign-in is off: HW_AUTH_SECRET and HW_BITRIX_* are not all set")
+	}
+
 	srv := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           api.New(cfg, pool, c).Handler(),
+		Handler:           app.Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      30 * time.Second,

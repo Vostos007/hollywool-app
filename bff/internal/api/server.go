@@ -15,6 +15,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/Vostos007/hollywool-app/bff/internal/auth"
 	"github.com/Vostos007/hollywool-app/bff/internal/cache"
 	"github.com/Vostos007/hollywool-app/bff/internal/cart"
 	"github.com/Vostos007/hollywool-app/bff/internal/catalog"
@@ -39,10 +40,20 @@ type Server struct {
 	repo  *catalog.Repository
 	carts *cart.Store
 	cache *cache.Cache
+	auth  *auth.Service // nil: sign-in not configured
 }
 
 func New(cfg config.Config, pool *pgxpool.Pool, c *cache.Cache) *Server {
 	return &Server{cfg: cfg, pool: pool, repo: catalog.NewRepository(pool), carts: cart.NewStore(pool), cache: c}
+}
+
+// Carts is the cart store (the auth service merges guest carts into it).
+func (s *Server) Carts() *cart.Store { return s.carts }
+
+// WithAuth turns on sign-in and customer carts.
+func (s *Server) WithAuth(a *auth.Service) *Server {
+	s.auth = a
+	return s
 }
 
 // Handler returns the HTTP handler with all routes.
@@ -61,10 +72,15 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/cart/items", s.addCartItems)
 	mux.HandleFunc("PATCH /v1/cart/items/{variantId}", s.updateCartItem)
 	mux.HandleFunc("DELETE /v1/cart/items/{variantId}", s.removeCartItem)
+	mux.HandleFunc("POST /v1/auth/otp/request", s.requestOtp)
+	mux.HandleFunc("POST /v1/auth/otp/verify", s.verifyOtp)
+	mux.HandleFunc("POST /v1/auth/refresh", s.refreshTokens)
+	mux.HandleFunc("POST /v1/auth/logout", s.logout)
+	mux.HandleFunc("GET /v1/me", s.me)
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		writeProblem(w, http.StatusNotFound, "Not Found", "", "")
 	})
-	return gzipMiddleware(recoverMiddleware(mux))
+	return gzipMiddleware(recoverMiddleware(s.withSession(mux)))
 }
 
 // ----------------------------------------------------------------- helpers

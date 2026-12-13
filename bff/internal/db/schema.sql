@@ -61,3 +61,40 @@ CREATE TABLE IF NOT EXISTS cart_lines (
     added_at   timestamptz NOT NULL DEFAULT clock_timestamp(),
     PRIMARY KEY (cart_id, variant_id)
 );
+
+-- Customers of the app: one row per verified e-mail, linked to the shop account (Bitrix user id).
+CREATE TABLE IF NOT EXISTS customers (
+    id           uuid PRIMARY KEY,
+    email        text NOT NULL UNIQUE,
+    shop_user_id integer NOT NULL,
+    created_at   timestamptz NOT NULL DEFAULT now()
+);
+
+-- One-time login codes. Only an HMAC of the code is stored.
+CREATE TABLE IF NOT EXISTS otp_challenges (
+    id         uuid PRIMARY KEY,
+    email      text NOT NULL,
+    code_hash  bytea NOT NULL,
+    attempts   integer NOT NULL DEFAULT 0,
+    client_ip  text NOT NULL DEFAULT '',
+    created_at timestamptz NOT NULL DEFAULT now(),
+    expires_at timestamptz NOT NULL,
+    used_at    timestamptz
+);
+
+CREATE INDEX IF NOT EXISTS otp_email_idx ON otp_challenges (email, created_at DESC);
+CREATE INDEX IF NOT EXISTS otp_ip_idx ON otp_challenges (client_ip, created_at DESC);
+
+-- Refresh-token sessions. Rotation keeps a family; reuse of a rotated token revokes the family.
+CREATE TABLE IF NOT EXISTS sessions (
+    id           uuid PRIMARY KEY,
+    family       uuid NOT NULL,
+    customer_id  uuid NOT NULL REFERENCES customers (id) ON DELETE CASCADE,
+    refresh_hash bytea NOT NULL UNIQUE,
+    created_at   timestamptz NOT NULL DEFAULT now(),
+    expires_at   timestamptz NOT NULL,
+    rotated_at   timestamptz,
+    revoked_at   timestamptz
+);
+
+CREATE INDEX IF NOT EXISTS sessions_family_idx ON sessions (family);

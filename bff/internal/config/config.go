@@ -18,6 +18,14 @@ type Config struct {
 	MinSupportedVersion string
 	LatestVersion       string
 	DBMaxConns          int32
+
+	// Sign-in. Empty AuthSecret or shop module settings: /v1/auth/* answers 503.
+	AuthSecret      string
+	BitrixURL       string
+	BitrixKeyID     string
+	BitrixKeySecret string
+	// ClientIPHeader is trusted for the client address (rate limits) only behind a proxy that sets it.
+	ClientIPHeader string
 }
 
 func FromEnv() Config {
@@ -30,6 +38,11 @@ func FromEnv() Config {
 		MinSupportedVersion: env("HW_MIN_SUPPORTED_VERSION", "0.1.0"),
 		LatestVersion:       env("HW_LATEST_VERSION", "0.1.0"),
 		DBMaxConns:          int32(min(max(envInt("HW_DB_POOL_MAX", 20), 1), 1000)), //nolint:gosec // clamped to 1..1000
+		AuthSecret:          os.Getenv("HW_AUTH_SECRET"),
+		BitrixURL:           os.Getenv("HW_BITRIX_URL"),
+		BitrixKeyID:         os.Getenv("HW_BITRIX_KEY_ID"),
+		BitrixKeySecret:     os.Getenv("HW_BITRIX_KEY_SECRET"),
+		ClientIPHeader:      os.Getenv("HW_CLIENT_IP_HEADER"),
 	}
 }
 
@@ -43,6 +56,11 @@ func (c Config) HealthAddr() string {
 		host = "127.0.0.1"
 	}
 	return net.JoinHostPort(host, port)
+}
+
+// AuthConfigured says whether sign-in can be turned on.
+func (c Config) AuthConfigured() bool {
+	return c.AuthSecret != "" && c.BitrixURL != "" && c.BitrixKeyID != "" && c.BitrixKeySecret != ""
 }
 
 func env(key, def string) string {

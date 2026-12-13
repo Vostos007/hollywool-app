@@ -55,12 +55,26 @@ func (s *Server) writeCart(w http.ResponseWriter, r *http.Request, c catalog.Obj
 	writeJSON(w, http.StatusOK, b)
 }
 
+// cartOwner is the signed-in customer, else the guest cart from X-Cart-Id.
+func cartOwner(r *http.Request) cart.Owner {
+	if c, ok := customerFrom(r.Context()); ok {
+		return cart.Owner{UserID: c.Subject}
+	}
+	return cart.Owner{CartID: r.Header.Get(cartHeader)}
+}
+
 func (s *Server) getCart(w http.ResponseWriter, r *http.Request) {
-	c, err := s.carts.Get(r.Context(), r.Header.Get(cartHeader))
+	if badSession(w, r) {
+		return
+	}
+	c, err := s.carts.Get(r.Context(), cartOwner(r))
 	s.writeCart(w, r, c, err)
 }
 
 func (s *Server) addCartItems(w http.ResponseWriter, r *http.Request) {
+	if badSession(w, r) {
+		return
+	}
 	var body struct {
 		Items []cart.Item `json:"items"`
 	}
@@ -71,11 +85,14 @@ func (s *Server) addCartItems(w http.ResponseWriter, r *http.Request) {
 		s.writeCart(w, r, nil, err)
 		return
 	}
-	c, err := s.carts.Add(r.Context(), r.Header.Get(cartHeader), body.Items)
+	c, err := s.carts.Add(r.Context(), cartOwner(r), body.Items)
 	s.writeCart(w, r, c, err)
 }
 
 func (s *Server) updateCartItem(w http.ResponseWriter, r *http.Request) {
+	if badSession(w, r) {
+		return
+	}
 	var p cart.Patch
 	if !readJSON(w, r, &p) {
 		return
@@ -84,11 +101,14 @@ func (s *Server) updateCartItem(w http.ResponseWriter, r *http.Request) {
 		s.writeCart(w, r, nil, err)
 		return
 	}
-	c, err := s.carts.Update(r.Context(), r.Header.Get(cartHeader), r.PathValue("variantId"), p)
+	c, err := s.carts.Update(r.Context(), cartOwner(r), r.PathValue("variantId"), p)
 	s.writeCart(w, r, c, err)
 }
 
 func (s *Server) removeCartItem(w http.ResponseWriter, r *http.Request) {
-	c, err := s.carts.Remove(r.Context(), r.Header.Get(cartHeader), r.PathValue("variantId"))
+	if badSession(w, r) {
+		return
+	}
+	c, err := s.carts.Remove(r.Context(), cartOwner(r), r.PathValue("variantId"))
 	s.writeCart(w, r, c, err)
 }

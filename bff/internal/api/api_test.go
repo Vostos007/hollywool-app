@@ -19,6 +19,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/Vostos007/hollywool-app/bff/internal/api"
 	"github.com/Vostos007/hollywool-app/bff/internal/cache"
 	"github.com/Vostos007/hollywool-app/bff/internal/catalog"
@@ -28,8 +30,11 @@ import (
 )
 
 var (
-	handler http.Handler
-	fixture struct {
+	handler  http.Handler
+	testCfg  config.Config
+	testPool *pgxpool.Pool
+	testC    *cache.Cache
+	fixture  struct {
 		Products []struct {
 			Product product        `json:"product"`
 			Meta    map[string]any `json:"meta"`
@@ -107,6 +112,7 @@ func run(m *testing.M) int {
 	defer c.Close()
 	c.InvalidateAll(ctx)
 	handler = api.New(cfg, pool, c).Handler()
+	testCfg, testPool, testC = cfg, pool, c
 	return m.Run()
 }
 
