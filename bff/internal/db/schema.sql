@@ -42,3 +42,22 @@ CREATE TABLE IF NOT EXISTS variants (
 CREATE INDEX IF NOT EXISTS variants_product_idx ON variants (product_id);
 CREATE INDEX IF NOT EXISTS variants_color_number_idx ON variants (color_number);
 CREATE INDEX IF NOT EXISTS variants_color_label_trgm_idx ON variants USING gin (lower(color_label) gin_trgm_ops);
+
+-- Carts. Guest carts are found by id (X-Cart-Id); customer carts by user_id (after login, later).
+CREATE TABLE IF NOT EXISTS carts (
+    id         uuid PRIMARY KEY,
+    user_id    text UNIQUE,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS carts_updated_idx ON carts (updated_at);
+
+CREATE TABLE IF NOT EXISTS cart_lines (
+    cart_id    uuid NOT NULL REFERENCES carts (id) ON DELETE CASCADE,
+    variant_id text NOT NULL,
+    quantity   integer NOT NULL CHECK (quantity BETWEEN 1 AND 999),
+    services   text[] NOT NULL DEFAULT '{}',
+    added_at   timestamptz NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY (cart_id, variant_id)
+);

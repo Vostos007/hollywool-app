@@ -366,3 +366,62 @@ class CatalogQuery {
 
   int get activeFilterCount => filters.values.fold(0, (n, s) => n + s.length) + (inStock ? 1 : 0);
 }
+
+// ---------------------------------------------------------------------------------------------- cart
+
+enum CartProblem { outOfStock, notEnoughStock, priceChanged, discontinued }
+
+CartProblem? _cartProblem(Object? v) => switch (v) {
+  'out_of_stock' => CartProblem.outOfStock,
+  'not_enough_stock' => CartProblem.notEnoughStock,
+  'price_changed' => CartProblem.priceChanged,
+  'discontinued' => CartProblem.discontinued,
+  _ => null,
+};
+
+class CartLine {
+  const CartLine({
+    required this.variant,
+    required this.quantity,
+    required this.lineEstimate,
+    this.services = const [],
+    this.problem,
+  });
+
+  factory CartLine.fromJson(Json j) => CartLine(
+    variant: Variant.fromJson(j['variant'] as Json),
+    quantity: (j['quantity'] as num).toInt(),
+    services: (j['services'] as List?)?.whereType<String>().toList() ?? const [],
+    lineEstimate: Money.fromJson(j['lineEstimate'] as Json),
+    problem: _cartProblem(j['problem']),
+  );
+
+  final Variant variant;
+  final int quantity;
+  final List<String> services;
+  final Money lineEstimate;
+  final CartProblem? problem;
+}
+
+class Cart {
+  const Cart({required this.id, required this.lines, required this.estimate, this.estimateNote = ''});
+
+  factory Cart.fromJson(Json j) => Cart(
+    id: j['id'] as String,
+    lines: _list(j['lines'], CartLine.fromJson),
+    estimate: Money.fromJson(j['estimate'] as Json),
+    estimateNote: (j['estimateNote'] as String?) ?? '',
+  );
+
+  static const empty = Cart(id: '', lines: [], estimate: Money(0));
+
+  final String id;
+  final List<CartLine> lines;
+  final Money estimate;
+  final String estimateNote;
+
+  /// Number of skeins/items, for the badge on the cart icon.
+  int get itemCount => lines.fold(0, (n, l) => n + l.quantity);
+
+  int quantityOf(String variantId) => lines.where((l) => l.variant.id == variantId).fold(0, (n, l) => n + l.quantity);
+}
