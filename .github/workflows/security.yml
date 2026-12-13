@@ -8,6 +8,7 @@ on:
   schedule:
     - cron: '30 1 * * *' # 04:30 Moscow
   workflow_dispatch:
+  workflow_call: # from preview.yml
 
 permissions:
   contents: read

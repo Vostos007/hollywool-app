@@ -9,6 +9,7 @@ on:
     branches: [main]
     paths:
       - 'bitrix-module/**'
+  workflow_call: # from preview.yml
 
 permissions:
   contents: read

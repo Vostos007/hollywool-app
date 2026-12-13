@@ -1,0 +1,95 @@
+name: preview
+
+# Development happens in the private repository; this public repository is its export (ADR 0007).
+# For every ready pull request there, the private repo pushes the exported tree of the PR to a
+# preview/pr-<N> branch here. This workflow runs the same checks a PR here would get, on free public
+# runners, and its last job (preview-result) is what the private PR waits for before it can merge.
+on:
+  push:
+    branches: ['preview/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: preview-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      bff: ${{ steps.diff.outputs.bff }}
+      bitrix: ${{ steps.diff.outputs.bitrix }}
+      contracts: ${{ steps.diff.outputs.contracts }}
+      mobile: ${{ steps.diff.outputs.mobile }}
+      e2e: ${{ steps.diff.outputs.e2e }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - id: diff
+        # Same path rules as the pull_request triggers of each workflow, against main.
+        run: |
+          set -euo pipefail
+          base=$(git merge-base origin/main HEAD)
+          files=$(git diff --name-only "$base" HEAD)
+          printf '%s\n' "$files"
+          all=false
+          grep -qxE '\.github/workflows/preview\.yml' <<<"$files" && all=true
+          check() { if $all || grep -qE "$2" <<<"$files"; then echo "$1=true"; else echo "$1=false"; fi >>"$GITHUB_OUTPUT"; }
+          check bff       '^(bff/|tools/fixtures/|contracts/|infra/compose/|load/|mobile/assets/demo/|\.github/workflows/bff\.yml)'
+          check bitrix    '^(bitrix-module/|\.github/workflows/bitrix-module\.yml)'
+          check contracts '^(contracts/|\.github/workflows/contracts\.yml)'
+          check mobile    '^(mobile/|\.github/workflows/mobile\.yml)'
+          check e2e       '^(mobile/|\.github/workflows/mobile-e2e\.yml)'
+          cat "$GITHUB_OUTPUT"
+
+  bff:
+    needs: changes
+    if: needs.changes.outputs.bff == 'true'
+    uses: ./.github/workflows/bff.yml
+
+  bitrix-module:
+    needs: changes
+    if: needs.changes.outputs.bitrix == 'true'
+    uses: ./.github/workflows/bitrix-module.yml
+
+  contracts:
+    needs: changes
+    if: needs.changes.outputs.contracts == 'true'
+    uses: ./.github/workflows/contracts.yml
+
+  mobile:
+    needs: changes
+    if: needs.changes.outputs.mobile == 'true'
+    # mobile.yml has a test-channel job that writes releases; it never runs off main, but the
+    # permission must be grantable for the call to start.
+    permissions:
+      contents: write
+    uses: ./.github/workflows/mobile.yml
+
+  mobile-e2e:
+    needs: changes
+    if: needs.changes.outputs.e2e == 'true'
+    uses: ./.github/workflows/mobile-e2e.yml
+
+  security:
+    uses: ./.github/workflows/security.yml
+
+  preview-result:
+    # The one check the private PR waits for: fails if any check above failed or was cancelled.
+    needs: [changes, bff, bitrix-module, contracts, mobile, mobile-e2e, security]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          set -euo pipefail
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          bad=$(echo "$RESULTS" | jq -r '[to_entries[] | select(.value.result | IN("failure","cancelled")) | .key] | join(", ")')
+          if [ -n "$bad" ]; then echo "::error::Failed: $bad"; exit 1; fi
+          echo "All preview checks passed or were not needed."

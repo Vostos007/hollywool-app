@@ -11,6 +11,7 @@ on:
   schedule:
     - cron: '30 0 * * *' # 03:30 Moscow
   workflow_dispatch:
+  workflow_call: # from preview.yml
 
 permissions:
   contents: read
