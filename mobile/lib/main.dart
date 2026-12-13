@@ -11,6 +11,7 @@ import 'src/data/cart_repository.dart';
 import 'src/data/catalog_repository.dart';
 import 'src/data/checkout_repository.dart';
 import 'src/data/demo_repository.dart';
+import 'src/monitoring/crash_reporting.dart';
 import 'src/remote/force_update_screen.dart';
 import 'src/remote/remote_config.dart';
 import 'src/ui/catalog_screen.dart';
@@ -20,6 +21,7 @@ import 'src/update/updater.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  unawaited(CrashReporting.start());
   final CatalogRepository repository = AppConfig.demoMode
       ? DemoCatalogRepository()
       : ApiCatalogRepository(AppConfig.apiBaseUrl);

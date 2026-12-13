@@ -10,6 +10,7 @@ import '../data/cart_controller.dart';
 import '../data/cart_repository.dart';
 import '../data/checkout_repository.dart';
 import '../models.dart';
+import '../monitoring/crash_reporting.dart';
 import 'theme.dart';
 
 // Checkout: the shop's quote → delivery, payment, recipient → order → payment page.
@@ -152,7 +153,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       setState(() => _problems = e.problems);
       _say(e.message);
       if (e.requote) await _loadQuote();
-    } catch (e) {
+    } catch (e, st) {
+      unawaited(CrashReporting.reportError(e, st, message: 'checkout: order without a clear answer'));
       // No clear answer (network, a gateway error): the order may exist. Keep the key, so a retry
       // returns that order instead of placing a second one.
       if (!mounted) return;
