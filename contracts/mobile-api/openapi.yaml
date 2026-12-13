@@ -275,7 +275,7 @@ paths:
     post:
       tags: [auth]
       operationId: requestOtp
-      summary: Send a one-time code by email or to Telegram (via Telegram Gateway, by phone number)
+      summary: Send a one-time login code by email
       security: []
       requestBody:
         required: true
@@ -1264,10 +1264,10 @@ components:
       properties:
         channel:
           type: string
-          enum: [telegram, email]
+          enum: [email]
         destination:
           type: string
-          description: E.164 phone number for telegram, email address for email
+          description: Email address
           maxLength: 254
 
     OtpChallenge:
@@ -1278,7 +1278,7 @@ components:
           type: string
         deliveredVia:
           type: string
-          enum: [telegram, email]
+          enum: [email]
         resendAfterSec:
           type: integer
         codeLength:
