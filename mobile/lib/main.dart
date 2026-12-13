@@ -104,16 +104,18 @@ class _HollywoolAppState extends State<HollywoolApp> with WidgetsBindingObserver
       title: 'Hollywool',
       debugShowCheckedModeBanner: false,
       theme: buildTheme(),
-      home: ListenableBuilder(
+      // The update gate wraps the whole navigator: screens already open (product, cart, profile)
+      // are covered too when a resume refresh finds this version unsupported.
+      builder: (context, child) => ListenableBuilder(
         listenable: widget.remoteConfig ?? Listenable.merge(const []),
-        builder: (context, _) => widget.remoteConfig?.updateRequired ?? false
-            ? ForceUpdateScreen(updater: widget.updater)
-            : CatalogScreen(
-                repository: widget.repository,
-                banner: widget.updater.enabled ? UpdateBanner(updater: widget.updater) : null,
-                updater: widget.updater,
-                cart: widget.cart,
-              ),
+        builder: (context, _) =>
+            widget.remoteConfig?.updateRequired ?? false ? ForceUpdateScreen(updater: widget.updater) : child!,
+      ),
+      home: CatalogScreen(
+        repository: widget.repository,
+        banner: widget.updater.enabled ? UpdateBanner(updater: widget.updater) : null,
+        updater: widget.updater,
+        cart: widget.cart,
       ),
     );
   }
