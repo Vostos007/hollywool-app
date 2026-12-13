@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -23,7 +24,7 @@ func TestSignMatchesModule(t *testing.T) {
 }
 
 func TestCallSignsAndUnwraps(t *testing.T) {
-	secret := "0123456789abcdef0123456789abcdef"
+	secret := strings.Repeat("t", 32) // test-only value
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		ts, _ := strconv.ParseInt(r.Header.Get("X-Hw-Timestamp"), 10, 64)

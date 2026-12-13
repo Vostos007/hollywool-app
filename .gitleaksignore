@@ -1,0 +1,2 @@
+# Test-only HMAC secret in a unit test (replaced in the next commit); not a real credential.
+0cb3cc566757057b35b51b08326375daecfd0d3a:bff/internal/bitrix/client_test.go:generic-api-key:26
