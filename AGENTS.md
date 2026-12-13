@@ -17,6 +17,12 @@ Environment values, deploy and legacy site code live in the private repo `hollyw
 - Never bypass GitHub push protection: remove the secret instead.
 - A secret reached a commit: tell the owner at once, the key gets rotated.
 
+## Pull requests
+- One concern per PR, small diffs. Split big work into a chain of PRs, each green on its own.
+- Fill in `.github/pull_request_template.md`: how it was verified (commands and results), definition of done, a plain Russian "what's new" line for the owner.
+- CI is the merge gate: PRs to `main` are merged by agents once all required checks are green and review comments are resolved.
+- A mistake repeated twice becomes a rule in this file.
+
 ## Configuration
 Use `--dart-define` and variables from GitHub Environments (`staging`, `release`). No hardcoded values.
 
