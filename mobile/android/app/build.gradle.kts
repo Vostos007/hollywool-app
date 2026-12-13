@@ -45,15 +45,15 @@ android {
             dimension = "store"
             applicationIdSuffix = ".test"
             versionNameSuffix = "-test"
-            resValue("string", "app_name", "Hollywool β")
+            manifestPlaceholders["appName"] = "Hollywool β"
         }
         create("play") {
             dimension = "store"
-            resValue("string", "app_name", "Hollywool")
+            manifestPlaceholders["appName"] = "Hollywool"
         }
         create("rustore") {
             dimension = "store"
-            resValue("string", "app_name", "Hollywool")
+            manifestPlaceholders["appName"] = "Hollywool"
         }
     }
 
