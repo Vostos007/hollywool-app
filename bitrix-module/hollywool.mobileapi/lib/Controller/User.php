@@ -65,10 +65,10 @@ final class User extends ServiceController
             return $this->fail('HW_ACCOUNT_BLOCKED', 'Account is blocked', 403);
         }
 
-        return $this->create($req);
+        return $this->createBuyer($req);
     }
 
-    private function create(ResolveRequest $req): ?array
+    private function createBuyer(ResolveRequest $req): ?array
     {
         $groups = array_values(array_filter(array_map(
             'intval',

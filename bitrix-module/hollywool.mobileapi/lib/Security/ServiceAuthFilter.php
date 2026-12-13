@@ -38,8 +38,8 @@ final class ServiceAuthFilter extends Base
             $request->getHeader('X-Hw-Key-Id'),
             $request->getHeader('X-Hw-Timestamp'),
             $request->getHeader('X-Hw-Signature'),
-            $request->getRequestMethod(),
-            $request->getRequestUri(),
+            (string) $request->getRequestMethod(),
+            (string) $request->getRequestUri(),
             (string) \file_get_contents('php://input'),
             time()
         );
