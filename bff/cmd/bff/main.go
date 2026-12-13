@@ -21,6 +21,7 @@ import (
 	"github.com/Vostos007/hollywool-app/bff/internal/bitrix"
 	"github.com/Vostos007/hollywool-app/bff/internal/cache"
 	"github.com/Vostos007/hollywool-app/bff/internal/catalog"
+	"github.com/Vostos007/hollywool-app/bff/internal/checkout"
 	"github.com/Vostos007/hollywool-app/bff/internal/config"
 	"github.com/Vostos007/hollywool-app/bff/internal/db"
 )
@@ -73,11 +74,23 @@ func serve(cfg config.Config) error {
 		if err != nil {
 			return err
 		}
+		shop.WithBasicAuth(cfg.BitrixBasicAuth)
 		svc, err := auth.New(pool, cfg.AuthSecret, shop, shop, app.Carts())
 		if err != nil {
 			return err
 		}
-		app.WithAuth(svc)
+		deliveries, err := checkout.ParseIDMap(cfg.DeliveryServices)
+		if err != nil {
+			return fmt.Errorf("HW_DELIVERY_SERVICES: %w", err)
+		}
+		payments, err := checkout.ParseIDMap(cfg.PaymentKinds)
+		if err != nil {
+			return fmt.Errorf("HW_PAYMENT_KINDS: %w", err)
+		}
+		app.WithAuth(svc).WithCheckout(checkout.New(pool, shop, app.Carts(), checkout.Settings{
+			ShopURL: shop.BaseURL(), DefaultLocationCode: cfg.DefaultLocationCode,
+			DeliveryServices: deliveries, PaymentKinds: payments,
+		}))
 	} else {
 		slog.Warn("sign-in is off: HW_AUTH_SECRET and HW_BITRIX_* are not all set")
 	}

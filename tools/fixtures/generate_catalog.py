@@ -544,6 +544,15 @@ def generate(size: str = "demo", seed: int = 20261213) -> dict:
             n += 1
         seen_slugs.add(product["slug"])
 
+    # Invented shop ids (Bitrix offer ids in production): the BFF sends them to the shop module at checkout.
+    shop_id = 700000
+    for it in items:
+        ids = {}
+        for v in it["product"]["variants"]:
+            shop_id += 1
+            ids[v["id"]] = shop_id
+        it["meta"]["shopIds"] = ids
+
     counts: dict[str, int] = {}
     for it in items:
         leaf = it["meta"]["sectionPath"][-1]

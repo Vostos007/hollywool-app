@@ -1,2 +1,5 @@
 # Test-only HMAC secret in a unit test (replaced in the next commit); not a real credential.
 0cb3cc566757057b35b51b08326375daecfd0d3a:bff/internal/bitrix/client_test.go:generic-api-key:26
+# Fixed Idempotency-Key UUIDs in a unit test (replaced in the next commit); not credentials.
+275535f2f92e8de76b7bc4a0fa5d5e93944f89b4:bff/internal/api/checkout_test.go:generic-api-key:155
+275535f2f92e8de76b7bc4a0fa5d5e93944f89b4:bff/internal/api/checkout_test.go:generic-api-key:218

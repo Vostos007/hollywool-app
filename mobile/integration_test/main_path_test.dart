@@ -1,11 +1,12 @@
 // End-to-end test of the main customer path on a real Android emulator (CI: workflow mobile-e2e).
 // Runs the real app in demo mode (bundled synthetic catalog, demo sign-in code shown on screen):
-// catalog -> product -> add to cart -> cart -> checkout -> sign-in by e-mail code -> back in the cart.
-// When checkout ships, extend the path to the order confirmation.
+// catalog -> product -> add to cart -> cart -> checkout -> sign-in by e-mail code -> checkout form
+// -> order confirmation -> my orders.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hollywool/main.dart' as app;
 import 'package:hollywool/src/data/auth_repository.dart';
 import 'package:hollywool/src/ui/cart_screen.dart';
+import 'package:hollywool/src/ui/checkout_screen.dart';
 import 'package:hollywool/src/ui/product_tile.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -31,7 +32,7 @@ Future<void> waitFor(WidgetTester tester, Finder finder, {Duration timeout = con
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('main path: catalog -> cart -> sign-in', (tester) async {
+  testWidgets('main path: catalog -> cart -> sign-in -> order', (tester) async {
     app.main();
     await waitFor(tester, find.byType(ProductTileCard));
     await settle(tester);
@@ -69,8 +70,24 @@ void main() {
     }
     await settle(tester);
 
-    // Back in the cart, signed in, the cart is still there.
-    expect(find.byType(CartScreen), findsOneWidget);
-    expect(find.byKey(const Key('cart-total')), findsOneWidget);
+    // Signed in: checkout continues right away (demo build: pickup, pay on receipt, nothing is sent).
+    await waitFor(tester, find.byType(CheckoutScreen));
+    await waitFor(tester, find.byKey(const Key('place-order')));
+    await settle(tester);
+    final list = find.byType(Scrollable).first;
+    await tester.scrollUntilVisible(find.byKey(const Key('recipient-name')), 200, scrollable: list);
+    await tester.enterText(find.byKey(const Key('recipient-name')), 'Анна Петрова');
+    await tester.scrollUntilVisible(find.byKey(const Key('recipient-phone')), 200, scrollable: list);
+    await tester.enterText(find.byKey(const Key('recipient-phone')), '+7 900 123-45-67');
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('place-order')));
+
+    // Order confirmation, then the order is in "my orders".
+    await waitFor(tester, find.byKey(const Key('order-number')));
+    expect(find.byType(OrderDoneScreen), findsOneWidget);
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('to-orders')));
+    await waitFor(tester, find.byType(OrdersScreen));
+    await waitFor(tester, find.textContaining('Заказ №'));
   });
 }

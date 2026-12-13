@@ -891,6 +891,17 @@ components:
           type: array
           items:
             type: string
+        problems:
+          type: array
+          description: Reasons from the shop engine (checkout), shown to the customer as is
+          items:
+            type: object
+            required: [code, message]
+            properties:
+              code:
+                type: string
+              message:
+                type: string
 
     Money:
       type: object

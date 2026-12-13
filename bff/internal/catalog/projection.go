@@ -33,6 +33,7 @@ type ProductRow struct {
 	SearchText      string
 	Version         string
 	Variants        []map[string]any
+	ShopIDs         map[string]int64 // variant id -> shop (Bitrix offer) id, for checkout
 }
 
 func available(v map[string]any) bool {
@@ -211,6 +212,14 @@ func BuildRow(item map[string]any) (ProductRow, error) {
 		SearchText:  Normalize(strings.Join(words, " ")),
 		Version:     hex.EncodeToString(sum[:])[:16],
 		Variants:    variants,
+	}
+	if ids, ok := meta["shopIds"].(map[string]any); ok {
+		row.ShopIDs = make(map[string]int64, len(ids))
+		for k, v := range ids {
+			if n := num(v); n > 0 {
+				row.ShopIDs[k] = n
+			}
+		}
 	}
 	if len(per100) > 0 {
 		m := slices.Min(per100)
