@@ -126,6 +126,8 @@ jobs:
           HW_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_TEST_KEYSTORE_PASSWORD }}
           HW_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_TEST_KEY_ALIAS }}
           HW_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_TEST_KEY_PASSWORD }}
+          # Crash reporting (ADR 0006). A public app key, kept as a variable so test and store apps can differ.
+          APPMETRICA_API_KEY: ${{ vars.APPMETRICA_API_KEY }}
         run: |
           export HW_ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/test.jks"
           echo "$KEYSTORE_B64" | base64 -d > "$HW_ANDROID_KEYSTORE_PATH"
@@ -133,7 +135,8 @@ jobs:
             --build-number=${{ github.run_number }} \
             --dart-define=APP_BUILD=${{ github.run_number }} \
             --dart-define=STORE=direct \
-            --dart-define=UPDATE_MANIFEST_URL=$UPDATE_MANIFEST_URL
+            --dart-define=UPDATE_MANIFEST_URL=$UPDATE_MANIFEST_URL \
+            --dart-define=APPMETRICA_API_KEY="$APPMETRICA_API_KEY"
           rm -f "$HW_ANDROID_KEYSTORE_PATH"
       - name: publish to the test channel
         if: env.HAS_KEY == 'true'

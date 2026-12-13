@@ -15,5 +15,9 @@ class AppConfig {
   /// Distribution channel: direct (test APK), play, rustore, appstore.
   static const store = String.fromEnvironment('STORE', defaultValue: 'direct');
 
+  /// AppMetrica API key (crash reporting, ADR 0006). Not a secret: it ships inside the app.
+  /// Empty = monitoring off (tests, local runs, PR builds).
+  static const appMetricaApiKey = String.fromEnvironment('APPMETRICA_API_KEY');
+
   static bool get demoMode => apiBaseUrl.isEmpty;
 }
