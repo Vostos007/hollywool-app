@@ -1,0 +1,55 @@
+name: bitrix-module
+
+on:
+  pull_request:
+    paths:
+      - 'bitrix-module/**'
+      - '.github/workflows/bitrix-module.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'bitrix-module/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bitrix-module-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: bitrix-module/hollywool.mobileapi
+
+jobs:
+  test:
+    # The Bitrix core is not public, so CI checks syntax of every file on the
+    # PHP versions of the stand and production, and runs unit tests + static
+    # analysis of the framework-free domain layer (lib/Domain). Code that needs
+    # Bitrix is tested on the test stand from the private repository.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.3', '8.4']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: ${{ matrix.php }}
+          coverage: none
+          tools: composer:v2
+      - name: Syntax check of all module files
+        run: find . -path ./vendor -prune -o -name '*.php' -print0 | xargs -0 -n1 php -l | grep -v '^No syntax errors' || true; find . -path ./vendor -prune -o -name '*.php' -print0 | xargs -0 -n1 php -l > /dev/null
+      - name: Domain layer must not depend on Bitrix
+        run: |
+          if grep -rnE '\\?Bitrix\\|CIBlock|CModule|\$GLOBALS|\$_(GET|POST|SESSION|COOKIE|SERVER)' lib/Domain; then
+            echo "lib/Domain must stay framework-free"; exit 1
+          fi
+      - name: Install dev dependencies
+        run: composer install --no-interaction --no-progress --prefer-dist
+      - name: Unit tests
+        run: vendor/bin/phpunit
+      - name: Static analysis (level 8)
+        run: vendor/bin/phpstan analyse --no-progress
