@@ -9,6 +9,7 @@ on:
     branches: [main]
     paths:
       - 'contracts/**'
+  workflow_call: # from preview.yml
 
 permissions:
   contents: read
@@ -23,6 +24,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Lint OpenAPI contracts
         working-directory: contracts
         run: npx --yes @stoplight/spectral-cli@6.17.1 lint "**/openapi.yaml" --ruleset .spectral.yaml --fail-severity warn

@@ -11,6 +11,7 @@ on:
   schedule:
     - cron: '30 0 * * *' # 03:30 Moscow
   workflow_dispatch:
+  workflow_call: # from preview.yml
 
 permissions:
   contents: read
@@ -28,6 +29,8 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: enable KVM for the emulator
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
