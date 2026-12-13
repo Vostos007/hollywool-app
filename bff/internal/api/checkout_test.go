@@ -152,7 +152,7 @@ func TestCheckoutQuoteOrderAndHistory(t *testing.T) {
 	order := `{"quoteId":"` + q.QuoteID + `","deliveryOptionId":"2","paymentOptionId":"1",
 		"recipient":{"name":"Анна","phone":"8 (921) 123-45-67"},"comment":"позвоните"}`
 	expect(t, call(t, h, "POST", "/v1/orders", order, bearer(tk)...), 400, "/v1/orders", "post", nil) // no Idempotency-Key
-	key := "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b"
+	key := testUUID(1)
 	var created struct {
 		Order struct {
 			ID, Number, Status string
@@ -215,7 +215,7 @@ func TestCheckoutStaleQuoteAndShopProblems(t *testing.T) {
 	cartOK(t, call(t, h, "POST", "/v1/cart/items", add, bearer(tk)...), "/v1/cart/items", "post") // cart changed
 	var p struct{ Code string }
 	order := `{"quoteId":"` + q.QuoteID + `","deliveryOptionId":"2","paymentOptionId":"1","recipient":{"name":"Анна","phone":"+79211234567"}}`
-	headers := append(bearer(tk), "Idempotency-Key", "0b8f5c1e-2d3a-4b4c-9d5e-6f7a8b9c0d1e")
+	headers := append(bearer(tk), "Idempotency-Key", testUUID(2))
 	expect(t, call(t, h, "POST", "/v1/orders", order, headers...), 409, "/v1/orders", "post", &p)
 	if p.Code != "checkout.quote_stale" {
 		t.Fatalf("code %q", p.Code)
@@ -245,4 +245,9 @@ func TestCheckoutStaleQuoteAndShopProblems(t *testing.T) {
 		t.Fatalf("problem %+v", withProblems)
 	}
 	_ = json.Valid
+}
+
+// testUUID builds a fixed, valid UUID v4 for Idempotency-Key in tests (literal keys look like secrets to gitleaks).
+func testUUID(n int) string {
+	return fmt.Sprintf("%08x-0000-4000-8000-%012x", n, n)
 }
