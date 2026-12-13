@@ -1,0 +1,58 @@
+name: ci-gate
+
+# One required check for main: waits for every other check on the PR head commit and fails if any failed.
+# The component workflows (mobile, bff, bitrix-module, contracts) only run when their paths change,
+# so they cannot be required one by one: a required check that never starts blocks the PR forever.
+on:
+  pull_request:
+
+permissions:
+  checks: read
+  statuses: read
+
+concurrency:
+  group: ci-gate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  all-checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - name: wait for all other checks on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          SELF: all-checks
+        run: |
+          set -euo pipefail
+          # Give path-filtered workflows time to register their check runs.
+          sleep 45
+          quiet=0
+          for i in $(seq 1 140); do
+            runs=$(gh api "repos/$REPO/commits/$SHA/check-runs?per_page=100" \
+              --jq "[.check_runs[] | select(.name != \"$SELF\")]")
+            pending=$(jq '[.[] | select(.status != "completed")] | length' <<<"$runs")
+            bad=$(jq -r '[.[] | select(.status == "completed" and (.conclusion | IN("failure","cancelled","timed_out","action_required","startup_failure"))) | .name] | join(", ")' <<<"$runs")
+            spending=$(gh api "repos/$REPO/commits/$SHA/status" --jq '[.statuses[] | select(.state == "pending")] | length')
+            sbad=$(gh api "repos/$REPO/commits/$SHA/status" --jq '[.statuses[] | select(.state == "failure" or .state == "error") | .context] | join(", ")')
+            if [ -n "$bad$sbad" ]; then
+              echo "::error::Failed checks: ${bad}${bad:+${sbad:+, }}${sbad}"
+              exit 1
+            fi
+            if [ "$pending" -eq 0 ] && [ "$spending" -eq 0 ]; then
+              # Two quiet polls in a row: no check is still being created.
+              quiet=$((quiet + 1))
+              if [ "$quiet" -ge 2 ]; then
+                echo "All $(jq length <<<"$runs") other checks passed or were skipped."
+                exit 0
+              fi
+            else
+              quiet=0
+              echo "Waiting: $pending check run(s), $spending status(es) pending"
+            fi
+            sleep 30
+          done
+          echo "::error::Timed out waiting for checks"
+          exit 1
