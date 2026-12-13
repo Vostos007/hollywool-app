@@ -41,7 +41,7 @@ jobs:
           coverage: none
           tools: composer:v2
       - name: Syntax check of all module files
-        run: find . -path ./vendor -prune -o -name '*.php' -print0 | xargs -0 -n1 php -l | grep -v '^No syntax errors' || true; find . -path ./vendor -prune -o -name '*.php' -print0 | xargs -0 -n1 php -l > /dev/null
+        run: find . -path ./vendor -prune -o -name '*.php' -print0 | xargs -0 -n1 php -l
       - name: Domain layer must not depend on Bitrix
         run: |
           if grep -rnE '\\?Bitrix\\|CIBlock|CModule|\$GLOBALS|\$_(GET|POST|SESSION|COOKIE|SERVER)' lib/Domain; then

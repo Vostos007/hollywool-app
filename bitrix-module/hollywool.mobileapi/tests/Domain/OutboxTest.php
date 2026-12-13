@@ -47,7 +47,7 @@ final class OutboxTest extends TestCase
      */
     private static function rows(int ...$ids): array
     {
-        return array_map(static fn (int $id): array => ['id' => $id, 'type' => 'element', 'entityId' => $id * 10, 'op' => 'upsert', 'changedAt' => '2026-12-13T00:00:00+00:00'], $ids);
+        return array_values(array_map(static fn (int $id): array => ['id' => $id, 'type' => 'element', 'entityId' => $id * 10, 'op' => 'upsert', 'changedAt' => '2026-12-13T00:00:00+00:00'], $ids));
     }
 
     public function testPageWithMore(): void

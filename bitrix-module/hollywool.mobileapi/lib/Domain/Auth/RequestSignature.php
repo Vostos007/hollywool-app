@@ -20,19 +20,23 @@ final class RequestSignature
     private array $keys;
 
     /**
-     * @param array<string, string> $keys
+     * @param array<array-key, string> $keys
      */
     public function __construct(array $keys)
     {
         foreach ($keys as $id => $secret) {
-            if (!is_string($id) || $id === '' || !preg_match('/^[A-Za-z0-9_-]{1,32}$/', $id)) {
+            $id = (string) $id;
+            if (!preg_match('/^[A-Za-z0-9_-]{1,32}$/', $id)) {
                 throw new \InvalidArgumentException('Invalid key id');
             }
             if (strlen($secret) < self::MIN_SECRET_BYTES) {
                 throw new \InvalidArgumentException('Secret for key ' . $id . ' is too short');
             }
         }
-        $this->keys = $keys;
+        $this->keys = [];
+        foreach ($keys as $id => $secret) {
+            $this->keys[(string) $id] = $secret;
+        }
     }
 
     public static function canonical(string $method, string $pathWithQuery, int $timestamp, string $keyId, string $body): string
