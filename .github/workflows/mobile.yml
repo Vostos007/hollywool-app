@@ -5,13 +5,9 @@ on:
     paths:
       - 'mobile/**'
       - '.github/workflows/mobile.yml'
-  push:
-    branches: [main]
-    paths:
-      - 'mobile/**'
-      - '.github/workflows/mobile.yml'
+      - '.github/workflows/mobile-release.yml'
   workflow_dispatch:
-  workflow_call: # from preview.yml
+  workflow_call: # from preview.yml and mobile-release.yml (push to main)
 
 permissions:
   contents: read
@@ -95,92 +91,3 @@ jobs:
           cache: true
       - name: build for iOS simulator (no signing)
         run: flutter build ios --simulator --debug --dart-define=STORE=appstore
-
-  test-channel:
-    # On main: signed test APK -> GitHub Release "test-channel" (APK + update.json).
-    # Installed test builds see it on next start and offer a one-tap update (ADR 0004).
-    # Only from main (preview/** branches of the private repo build artifacts, never publish).
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    needs: analyze-test
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    environment: test-distribution
-    permissions:
-      contents: write
-    env:
-      HAS_KEY: ${{ secrets.ANDROID_TEST_KEYSTORE_BASE64 != '' }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: stop if the signing key is not configured yet
-        if: env.HAS_KEY != 'true'
-        run: |
-          echo "::warning::Secret ANDROID_TEST_KEYSTORE_BASE64 is missing in environment test-distribution; test channel not updated."
-          exit 0
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        if: env.HAS_KEY == 'true'
-        with:
-          distribution: temurin
-          java-version: '17'
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
-        if: env.HAS_KEY == 'true'
-        with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          channel: stable
-          cache: true
-      - name: build signed APK
-        if: env.HAS_KEY == 'true'
-        env:
-          KEYSTORE_B64: ${{ secrets.ANDROID_TEST_KEYSTORE_BASE64 }}
-          HW_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_TEST_KEYSTORE_PASSWORD }}
-          HW_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_TEST_KEY_ALIAS }}
-          HW_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_TEST_KEY_PASSWORD }}
-          # Crash reporting (ADR 0006). A public app key, kept as a variable so test and store apps can differ.
-          APPMETRICA_API_KEY: ${{ vars.APPMETRICA_API_KEY }}
-        run: |
-          export HW_ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/test.jks"
-          echo "$KEYSTORE_B64" | base64 -d > "$HW_ANDROID_KEYSTORE_PATH"
-          flutter build apk --release --flavor direct \
-            --build-number=${{ github.run_number }} \
-            --dart-define=APP_BUILD=${{ github.run_number }} \
-            --dart-define=STORE=direct \
-            --dart-define=UPDATE_MANIFEST_URL=$UPDATE_MANIFEST_URL \
-            --dart-define=APPMETRICA_API_KEY="$APPMETRICA_API_KEY"
-          rm -f "$HW_ANDROID_KEYSTORE_PATH"
-      - name: publish to the test channel
-        if: env.HAS_KEY == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          COMMIT_MSG: ${{ github.event.head_commit.message }}
-        run: |
-          set -euo pipefail
-          APK=build/app/outputs/flutter-apk/app-direct-release.apk
-          cp "$APK" hollywool-test.apk
-          VERSION=$(grep '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//')
-          SHA=$(sha256sum hollywool-test.apk | cut -d' ' -f1)
-          NOTES=$(printf '%s' "${COMMIT_MSG:-}" | head -n1 | cut -c1-200)
-          python3 - "$VERSION" "$SHA" "$NOTES" <<'PY'
-          import json, os, sys
-          version, sha, notes = sys.argv[1:4]
-          repo = os.environ["REPO"]
-          build = int(os.environ["GITHUB_RUN_NUMBER"])
-          json.dump({
-              "build": build,
-              "version": version,
-              "apkUrl": f"https://github.com/{repo}/releases/download/test-channel/hollywool-test.apk",
-              "sha256": sha,
-              "notes": notes,
-              "commit": os.environ["GITHUB_SHA"],
-          }, open("update.json", "w"), ensure_ascii=False)
-          PY
-          if ! gh release view test-channel --repo "$REPO" >/dev/null 2>&1; then
-            gh release create test-channel --repo "$REPO" --prerelease --target "$GITHUB_SHA" \
-              --title "Тестовая сборка (обновляется автоматически)" \
-              --notes "Свежая тестовая сборка из main. Поставьте hollywool-test.apk один раз, дальше приложение обновится само."
-          fi
-          # APK first, manifest last: a phone never sees a manifest pointing at a missing file.
-          gh release upload test-channel hollywool-test.apk --repo "$REPO" --clobber
-          gh release upload test-channel update.json --repo "$REPO" --clobber
-          echo "Published build ${GITHUB_RUN_NUMBER} ($SHA)" >> "$GITHUB_STEP_SUMMARY"

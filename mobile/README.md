@@ -33,5 +33,5 @@ flutter run --flavor direct --dart-define=API_BASE_URL=http://10.0.2.2:8080
 flutter test && flutter analyze
 ```
 
-CI (`.github/workflows/mobile.yml`): format, analyze, tests; Android APK and iOS simulator build on every PR;
-signed test APK to the `test-channel` release on every merge to `main`. Store bundles and an iOS release build run nightly.
+CI (`.github/workflows/mobile.yml`): format, analyze, tests; Android APK and iOS simulator build on every PR.
+`.github/workflows/mobile-release.yml`: the same checks, then the signed test APK to the `test-channel` release on every merge to `main`. Store bundles and an iOS release build run nightly.

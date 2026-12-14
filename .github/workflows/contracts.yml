@@ -4,11 +4,13 @@ on:
   pull_request:
     paths:
       - 'contracts/**'
+      - 'tools/spectral/**'
       - '.github/workflows/contracts.yml'
   push:
     branches: [main]
     paths:
       - 'contracts/**'
+      - 'tools/spectral/**'
   workflow_call: # from preview.yml
 
 permissions:
@@ -26,6 +28,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Install the pinned linter (exact tree in tools/spectral/package-lock.json)
+        run: npm ci --prefix tools/spectral --ignore-scripts --no-audit --no-fund
       - name: Lint OpenAPI contracts
         working-directory: contracts
-        run: npx --yes @stoplight/spectral-cli@6.17.1 lint "**/openapi.yaml" --ruleset .spectral.yaml --fail-severity warn
+        run: ../tools/spectral/node_modules/.bin/spectral lint "**/openapi.yaml" --ruleset .spectral.yaml --fail-severity warn

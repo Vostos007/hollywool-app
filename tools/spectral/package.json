@@ -1,0 +1,8 @@
+{
+  "name": "hollywool-spectral",
+  "private": true,
+  "description": "Pinned OpenAPI linter for contracts.yml (exact versions in package-lock.json).",
+  "dependencies": {
+    "@stoplight/spectral-cli": "6.17.1"
+  }
+}

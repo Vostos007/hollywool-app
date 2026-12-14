@@ -35,15 +35,19 @@ jobs:
         run: |
           set -euo pipefail
           base=$(git merge-base origin/main HEAD)
-          files=$(git diff --name-only "$base" HEAD)
-          printf '%s\n' "$files"
+          # --no-renames: a move lists both sides; -z and quotePath off: non-ASCII names stay raw.
+          # Names stay NUL-separated up to the match (grep -z), so a newline inside a name cannot
+          # forge a second path.
+          files="$RUNNER_TEMP/changed"
+          git -c core.quotePath=false diff --no-renames --name-only -z "$base" HEAD > "$files"
+          tr '\0' '\n' < "$files"
           all=false
-          grep -qxE '\.github/workflows/preview\.yml' <<<"$files" && all=true
-          check() { if $all || grep -qE "$2" <<<"$files"; then echo "$1=true"; else echo "$1=false"; fi >>"$GITHUB_OUTPUT"; }
+          grep -qzxE '\.github/workflows/preview\.yml' "$files" && all=true
+          check() { if $all || grep -qzE "$2" "$files"; then echo "$1=true"; else echo "$1=false"; fi >>"$GITHUB_OUTPUT"; }
           check bff       '^(bff/|tools/fixtures/|contracts/|infra/compose/|load/|mobile/assets/demo/|\.github/workflows/bff\.yml)'
           check bitrix    '^(bitrix-module/|\.github/workflows/bitrix-module\.yml)'
-          check contracts '^(contracts/|\.github/workflows/contracts\.yml)'
-          check mobile    '^(mobile/|\.github/workflows/mobile\.yml)'
+          check contracts '^(contracts/|tools/spectral/|\.github/workflows/contracts\.yml)'
+          check mobile    '^(mobile/|\.github/workflows/mobile(-release)?\.yml)'
           check e2e       '^(mobile/|\.github/workflows/mobile-e2e\.yml)'
           cat "$GITHUB_OUTPUT"
 
@@ -65,10 +69,6 @@ jobs:
   mobile:
     needs: changes
     if: needs.changes.outputs.mobile == 'true'
-    # mobile.yml has a test-channel job that writes releases; it never runs off main, but the
-    # permission must be grantable for the call to start.
-    permissions:
-      contents: write
     uses: ./.github/workflows/mobile.yml
 
   mobile-e2e:
