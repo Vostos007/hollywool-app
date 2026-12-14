@@ -1,5 +1,11 @@
 # Agent rules (public repo)
 
+> **This repository is a read-only export.** Development happens in the private repository
+> `Vostos007/hollywool-app-private`, directory `app/`; every merge there is published here
+> automatically with history preserved (ADR 0007). Do not push or open pull requests here:
+> `main` accepts only the export. Private PRs are checked here on `preview/pr-<N>` branches
+> (`.github/workflows/preview.yml`).
+
 Everything committed here is public forever. Write code as if an attacker reads it.
 
 ## Allowed
@@ -20,15 +26,15 @@ Environment values, deploy and legacy site code live in the private repo `hollyw
 ## Pull requests
 - One concern per PR, small diffs. Split big work into a chain of PRs, each green on its own.
 - Fill in `.github/pull_request_template.md`: how it was verified (commands and results), definition of done, a plain Russian "what's new" line for the owner.
-- CI is the merge gate: PRs to `main` are merged by agents once all required checks are green and review comments are resolved. The required check `all-checks` (workflow `ci-gate.yml`) waits for every other check on the PR and fails if any failed, so path-filtered workflows are covered.
+- CI is the merge gate. PRs are opened and merged in the private repo once its required checks `export-guard` and `public-ci` are green; `public-ci` waits for `preview-result` here, which fails if any app check failed. `ci-gate.yml` (`all-checks`) remains for pull requests opened here, which are no longer the way to change `main`.
 - A mistake repeated twice becomes a rule in this file.
 
 ## Configuration
 Use `--dart-define` and variables from GitHub Environments (`staging`, `release`). No hardcoded values.
 
 ## CI rules
-- Trigger on `pull_request`, never `pull_request_target`.
-- Minimal `permissions`, actions pinned by full commit SHA, `concurrency` with cancel-in-progress.
+- Trigger on `pull_request` or `push` to `preview/**` (private PRs), never `pull_request_target`. `push` to `main` and nightly schedules are kept on purpose: main runs are the post-merge check and publish the test channel, nightly catches new advisories.
+- Minimal `permissions`, actions pinned by full commit SHA, `actions/checkout` with `persist-credentials: false`, `concurrency` with cancel-in-progress.
 - Store signing and release only on tag `v*` through the `release` Environment.
 - Exception: the test channel. On `main`, the `test-channel` job of `mobile-release.yml` signs the `direct` test APK with the test key from the `test-distribution` Environment and publishes it to the `test-channel` GitHub Release (ADR 0004). The test key never signs store builds.
 - Heavy suites (iOS e2e, load) run nightly or by PR label. Exception: the Android e2e of the main customer path (`mobile/integration_test`, workflow `mobile-e2e.yml`) runs on every PR that changes `mobile/`. A new customer-facing step (checkout, payment) extends that test in the same PR.

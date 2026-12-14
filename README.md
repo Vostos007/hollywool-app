@@ -2,6 +2,9 @@
 
 Mobile app for hollywool.ru: Flutter client, backend-for-frontend, API contracts and tests.
 
+This repository is published automatically from a private monorepo (ADR 0007); pull requests
+are not accepted here. Test builds: [test-channel release](../../releases/tag/test-channel).
+
 ## Layout
 
 | Folder | Purpose |
