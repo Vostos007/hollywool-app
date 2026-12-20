@@ -12,7 +12,7 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  material_ui: ^1.1.0
+  material_ui: ^1.14.0
   http: ^1.6.0
   crypto: ^3.0.8
   shared_preferences: ^2.5.6
