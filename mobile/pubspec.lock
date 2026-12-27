@@ -5,10 +5,10 @@ packages:
     dependency: "direct main"
     description:
       name: appmetrica_plugin
-      sha256: "00fc950ada4b0b5dc5b29ac17001537aff61c78d3f2c4de98197ec837905195a"
+      sha256: "9e5f936c126e13457b794e2a99b0d6c87889db05c82b7532a658563d43106ffd"
       url: "https://pub.dev"
     source: hosted
-    version: "4.1.0"
+    version: "5.0.0"
   args:
     dependency: transitive
     description:
