@@ -16,7 +16,10 @@ on:
       - 'bff/**'
       - 'tools/fixtures/**'
       - 'contracts/**'
+      - 'infra/compose/**'
       - 'load/**'
+      - 'mobile/assets/demo/**'
+      - '.github/workflows/bff.yml'
   workflow_call:
     inputs:
       catalog-size:

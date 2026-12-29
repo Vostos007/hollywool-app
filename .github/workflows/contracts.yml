@@ -11,6 +11,7 @@ on:
     paths:
       - 'contracts/**'
       - 'tools/spectral/**'
+      - '.github/workflows/contracts.yml'
   workflow_call: # from preview.yml
 
 permissions:

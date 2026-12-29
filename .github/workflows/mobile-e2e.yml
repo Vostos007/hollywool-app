@@ -8,6 +8,11 @@ on:
     paths:
       - 'mobile/**'
       - '.github/workflows/mobile-e2e.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'mobile/**'
+      - '.github/workflows/mobile-e2e.yml'
   schedule:
     - cron: '30 0 * * *' # 03:30 Moscow
   workflow_dispatch:
