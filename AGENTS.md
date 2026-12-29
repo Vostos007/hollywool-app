@@ -26,7 +26,8 @@ Environment values, deploy and legacy site code live in the private repo `hollyw
 ## Pull requests
 - One concern per PR, small diffs. Split big work into a chain of PRs, each green on its own.
 - Fill in `.github/pull_request_template.md`: how it was verified (commands and results), definition of done, a plain Russian "what's new" line for the owner.
-- CI is the merge gate. PRs are opened and merged in the private repo once its required checks `export-guard` and `public-ci` are green; `public-ci` waits for `preview-result` here, which fails if any app check failed. `ci-gate.yml` (`all-checks`) remains for pull requests opened here, which are no longer the way to change `main`.
+- Use the private source repository for changes. Merge ordinary changes after independent review and required publication safeguards. Respect all required checks during migration. Verify the public main checks even when preview cleanup cancels a preview. Track failures by commit and retest fixes.
+- Treat signed builds, mobile releases, access, money, customer data, delivery controls, CI changes and uncertain impact as strict. Require the complete successful checks for the exact revision before merging strict changes. Keep `all-checks` for direct pull requests here.
 - A mistake repeated twice becomes a rule in this file.
 
 ## Configuration

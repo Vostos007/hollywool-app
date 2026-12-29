@@ -3,7 +3,7 @@ name: preview
 # Development happens in the private repository; this public repository is its export (ADR 0007).
 # For every ready pull request there, the private repo pushes the exported tree of the PR to a
 # preview/pr-<N> branch here. This workflow runs the same checks a PR here would get, on free public
-# runners, and its last job (preview-result) is what the private PR waits for before it can merge.
+# runners, and reports preview-result for that revision. Main checks survive preview cleanup.
 on:
   push:
     branches: ['preview/**']
